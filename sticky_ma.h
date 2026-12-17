@@ -769,7 +769,7 @@ struct StickyMa {
         }
         bool changed = ui.accept_players(std::move(roster));
         if (ui.page == Page::Speakers && !pending(MaTask::Recent)) {
-          for (int i=ui.speaker_offset; i<ui.speaker_offset+5 && i<int(ui.speaker_rows.size()); ++i) {
+          for (int i=ui.speaker_offset; i<ui.speaker_offset+ui.speaker_count && i<int(ui.speaker_rows.size()); ++i) {
             auto &p = ui.players[ui.speaker_rows[i]];
             uint32_t now = esphome::millis();
             if (p.state=="playing" || (p.checked && now-p.checked<300000)) continue;

@@ -16,7 +16,7 @@ namespace esphome {
 uint32_t now=10000;
 uint32_t millis(){return now;}
 struct ESPPreferenceObject {
- template<class T> void load(T*){}
+ template<class T> bool load(T*){return false;}
  template<class T> void save(T*){}
 };
 struct Preferences {
@@ -142,12 +142,21 @@ int main(){
  assert(ui.offset==3 && !ui.favorites && ui.command==Command::Browse);
  ui.loading=false;render();tap(221,675);assert(ui.offset==0);
  tap(424,750);tap(220,430);assert(ui.page==Page::SleepOptions);
+ assert(!ui.editing_deep);
  for(int i=0;i<5;i++){
-   tap(100,180+i*72);assert(ui.timeout_index==i);
-   ui.sleeping=true;esphome::now=MusicUI::minutes[i]*60000U;
-   assert(ui.deep_due()==(i!=4));ui.sleeping=false;
+   tap(100,180+i*72);assert(ui.idle_index==i && ui.timeout_index==3);
+   esphome::now=(i==4?1:MusicUI::minutes[i]*60000U)-1;
+   assert(!ui.idle_due()); ++esphome::now; assert(ui.idle_due()==(i!=4));
  }
- esphome::now=10000;tap(100,252);tap(30,35);tap(70,266);tap(303,186);
+ tap(30,35);tap(220,510);assert(ui.editing_deep);
+ for(int i=0;i<5;i++){
+   tap(100,180+i*72);assert(ui.timeout_index==i && ui.idle_index==4);
+   esphome::now=i==4?7200000:MusicUI::minutes[i]*60000U;
+   assert(ui.idle_due()==(i!=4));
+   ui.sleeping=true;assert(ui.deep_due()==(i!=4));ui.sleeping=false;
+ }
+ esphome::now=10000;tap(100,396);tap(30,35);
+ tap(220,430);tap(100,324);tap(30,35);tap(70,266);tap(303,186);
  assert(ui.mapping.playback);
  for(int presses=1; presses<=3; ++presses) {
    for(int n=0;n<presses;++n) {ui.count_power(); esphome::now+=150;}
@@ -161,7 +170,7 @@ int main(){
  esphome::now=1199999;assert(!ui.idle_due());
  esphome::now++;assert(ui.idle_due());
  tap(50,50);tap(50,350);assert(ui.sleeping && !wifi.online && ui.targets.empty());
- esphome::now=3599999;assert(!ui.deep_due());
+ esphome::now=1799999;assert(!ui.deep_due());
  esphome::now++;assert(ui.deep_due());
  ui.deep_notice=true;render();assert(ui.deep_drawn==esphome::now && ui.targets.empty());
  assert(!ui.wake_tap());esphome::now+=2000;
@@ -174,6 +183,13 @@ int main(){
  for(int i=0;i<4;++i){setup_ui.key_mode=i;render();}
  tap(130,250);assert(setup_ui.password=="1");
  setup_ui={};ui=MusicUI{};
+ std::vector<MusicPlayer> seven;
+ for(int i=0;i<7;i++) seven.push_back({std::to_string(i),std::to_string(i),"idle"});
+ ui.accept_players(seven);render();tap(330,670);assert(ui.speaker_offset==6);
+ tap(100,670);assert(ui.speaker_offset==0);
+ auto sixth=ui.players[ui.speaker_rows[5]].entity;
+ tap(120,600);assert(ui.player().entity==sixth);
+ ui=MusicUI{};
  MusicPlayer lead{"l","Kitchen","playing","Song"}, child{"c","Hall","playing"};
  MusicPlayer extra{"e","Study","idle"}, other{"o","Office","idle"};
  lead.volume=20;child.volume=40;lead.group_level=30;lead.members={"c"};lead.compatible={"c","e"};

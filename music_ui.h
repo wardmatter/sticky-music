@@ -71,19 +71,22 @@ struct MusicUI {
   bool setup_visible = false;
   bool sleeping = false, waking = false, deep_notice = false;
   uint32_t deep_drawn = 0;
-  static constexpr const char *timeouts[]={"30 minutes","1 hour","2 hours","4 hours","Never"};
-  static constexpr unsigned minutes[]={30,60,120,240,0};
-  uint8_t timeout_index=1;
-  esphome::ESPPreferenceObject timeout_pref;
+  static constexpr const char *timeouts[]={"5 min","10 min","20 min","30 min","Never"};
+  static constexpr unsigned minutes[]={5,10,20,30,0};
+  uint8_t idle_index=2, timeout_index=3;
+  bool editing_deep=false;
+  esphome::ESPPreferenceObject idle_pref, timeout_pref;
   void set_timeout(uint8_t index) {
     if(index>=5) return;
-    timeout_index=index;
-    timeout_pref.save(&timeout_index);
+    auto &value=editing_deep?timeout_index:idle_index;
+    value=index;
+    (editing_deep?timeout_pref:idle_pref).save(&value);
     esphome::global_preferences->sync();
   }
-  bool deep_due() const {
-    return sleeping && minutes[timeout_index] && esphome::millis()-activity >= minutes[timeout_index]*60000U;
+  bool elapsed(uint8_t index) const {
+    return minutes[index] && esphome::millis()-activity >= minutes[index]*60000U;
   }
+  bool deep_due() const { return sleeping && elapsed(timeout_index); }
   uint32_t activity = 0;
   struct Mapping { bool playback=false, tracks=false; } mapping;
   esphome::ESPPreferenceObject key_pref, source_pref;
@@ -102,9 +105,16 @@ struct MusicUI {
   void init_keys() {
     key_pref=esphome::global_preferences->make_preference<Mapping>(0x7B881503U,true);
     key_pref.load(&mapping);
-    timeout_pref=esphome::global_preferences->make_preference<uint8_t>(0x7B881504U,true);
-    timeout_pref.load(&timeout_index);
-    if(timeout_index>=5) timeout_index=1;
+    idle_pref=esphome::global_preferences->make_preference<uint8_t>(0x7B881505U,true);
+    idle_pref.load(&idle_index);
+    if(idle_index>=5) idle_index=2;
+    timeout_pref=esphome::global_preferences->make_preference<uint8_t>(0x7B881506U,true);
+    if(!timeout_pref.load(&timeout_index) || timeout_index>=5) {
+      // The old timeout shared a key with the default input. Only migrate Never.
+      uint8_t old=0;
+      auto legacy=esphome::global_preferences->make_preference<uint8_t>(0x7B881504U,true);
+      timeout_index=legacy.load(&old) && old==4 ? 4 : 3;
+    }
     source_pref=esphome::global_preferences->make_preference<Defaults>(0x7B881504U,true);
     source_pref.load(&defaults);
     defaults.input[sizeof(defaults.input)-1]=0;
@@ -132,7 +142,7 @@ struct MusicUI {
     return true;
   }
   bool idle_due() const {
-    return !sleeping && esphome::millis() - activity >= 20U * 60U * 1000U;
+    return !sleeping && (elapsed(idle_index) || elapsed(timeout_index));
   }
   unsigned wake_count = 0;
   uint32_t first_wake_tap = 0;
@@ -177,6 +187,7 @@ struct MusicUI {
   std::vector<MusicPlayer> players;
   bool players_loaded = false;
   bool players_error = false;
+  static constexpr int speaker_count=6;
   int speaker_offset = 0, group_offset = 0;
   std::vector<int> speaker_rows;
   std::string group_target, group_member, group_notice;
@@ -450,7 +461,7 @@ struct MusicUI {
     }
     players_loaded = true;
     players_error = false;
-    speaker_offset = std::min(speaker_offset, speaker_rows.empty() ? 0 : (static_cast<int>(speaker_rows.size()) - 1) / 5 * 5);
+    speaker_offset = std::min(speaker_offset, speaker_rows.empty() ? 0 : (static_cast<int>(speaker_rows.size()) - 1) / speaker_count * speaker_count);
     if (!previous.entity.empty() && selected < 0 && page != Page::Settings && page != Page::Buttons && page != Page::Connection) {
       page = Page::Speakers;
       next.clear();
@@ -1028,11 +1039,11 @@ struct MusicUI {
     }
 
     if (page==Page::SleepOptions) {
-      header("Deep sleep",[this]{page=Page::Settings;});
+      header(editing_deep?"Deep sleep":"Wi-Fi sleep",[this]{page=Page::Settings;});
       text(20,94,"Time since last interaction");
       for(uint8_t i=0;i<5;++i) {
         int y=144+i*72;
-        bool chosen=timeout_index==i;
+        bool chosen=(editing_deep?timeout_index:idle_index)==i;
         button(0,y,width,72,timeouts[i],[this,i]{set_timeout(i);},chosen,true);
         if(chosen) {
           bool reversed=pressed_button.active && pressed_button.x==0 && pressed_button.y==y;
@@ -1045,8 +1056,8 @@ struct MusicUI {
       stipple(0,538,width,182);
       d.filled_rectangle(20,556,440,146,white);
       d.rectangle(20,556,440,146,black);
-      text(32,571,"Wi-Fi sleeps after 20 minutes.",false,416);
-      text(32,611,"In deep sleep, touch is off.",false,416);
+      text(32,571,"Both timers start at last use.",false,416);
+      text(32,611,"Deep sleep takes priority.",false,416);
       primary_text(32,651,"Press the top button to wake.",416);
       if(connected) nav();
       return;
@@ -1078,16 +1089,20 @@ struct MusicUI {
         button(0,152,480,80,"Music Assistant", [this] { page=Page::Connection; },false,true,false,Detail::Account);
         button(0,232,480,80,"Side buttons", [this] { page=Page::Buttons; },false,true,false,Detail::Arrow);
         button(0,312,480,80,"Sleep now", [this,&wifi] { sleep(wifi); },false,true,false,Detail::Moon);
-        button(0,392,width,80,"Deep sleep",[this]{page=Page::SleepOptions;},false,true,false,Detail::Arrow);
-        bool inverse=pressed_button.active && pressed_button.x==0 && pressed_button.y==392;
-        d.print(416,432,small,inverse?white:black,TextAlign::CENTER_RIGHT,timeouts[timeout_index]);
-        stipple(0,530,width,190);
-        d.filled_rectangle(16,546,448,158,white);
-        d.rectangle(16,546,448,158,black);
-        text(28,560,"Wi-Fi sleeps after 20 minutes.",false,420);
-        text(28,593,"Triple-tap or press a button to wake.",false,420);
-        primary_text(28,631,minutes[timeout_index]?std::string("Deep sleep after ")+timeouts[timeout_index]:"Deep sleep is off",420);
-        if(minutes[timeout_index]) text(28,665,"Press the top button to wake.",false,420);
+        for(int i=0;i<2;++i) {
+          int y=392+i*80;
+          button(0,y,width,80,i?"Deep sleep":"Wi-Fi sleep",[this,i]{
+            editing_deep=i; page=Page::SleepOptions;
+          },false,true,false,Detail::Arrow);
+          bool inverse=pressed_button.active && pressed_button.x==0 && pressed_button.y==y;
+          d.print(416,y+40,small,inverse?white:black,TextAlign::CENTER_RIGHT,timeouts[i?timeout_index:idle_index]);
+        }
+        stipple(0,568,width,152);
+        d.filled_rectangle(16,584,448,120,white);
+        d.rectangle(16,584,448,120,black);
+        text(28,593,"Both timers start at last use.",false,420);
+        text(28,628,"Wi-Fi sleep: triple-tap to wake.",false,420);
+        text(28,663,"Deep sleep: press the top button.",false,420);
       }
       if (connected) nav();
       return;
@@ -1121,13 +1136,14 @@ struct MusicUI {
                       : players_loaded ? "No speakers available" : "Getting Music Assistant speakers...");
           button(16, 186, 448, 60, "Refresh speakers", [this] { command = Command::Discover; });
         }
-        for (int row = 0; row < 5 && speaker_offset + row < int(speaker_rows.size()); ++row) {
+        for (int row = 0; row < speaker_count && speaker_offset + row < int(speaker_rows.size()); ++row) {
           const int index = speaker_rows[speaker_offset + row];
           const auto &p = players[index];
           auto entity_id = p.entity;
-          int top = 72 + row * 96;
+          const int top=72+row*565/speaker_count;
+          const int h=72+(row+1)*565/speaker_count-top;
           bool active = index == selected;
-          button(0, top, 480, 96, "", [this, entity_id] { select_speaker(entity_id); },
+          button(0, top, 480, h, "", [this, entity_id] { select_speaker(entity_id); },
                  active, true);
           bool pressed = pressed_button.active && pressed_button.x==0 && pressed_button.y==top;
           auto color = active != pressed ? white : black;
@@ -1136,21 +1152,21 @@ struct MusicUI {
           const auto subtitle = grouped ? "Playing in group  /  " + p.title : p.detail();
           const bool idle=p.state=="idle" && !active && !pressed;
           if(idle) {
-            stipple(3,top+3,474,90);
-            d.filled_rectangle(13,top+12,360,80,white);
+            stipple(3,top+3,474,h-6);
+            d.filled_rectangle(13,top+9,360,h-18,white);
           }
           if(active) {
-            d.filled_rectangle(398,top+33,66,38,color);
-            d.print(431,top+52,primary,color==black?white:black,TextAlign::CENTER,"ON");
+            d.filled_rectangle(398,top+28,66,38,color);
+            d.print(431,top+47,primary,color==black?white:black,TextAlign::CENTER,"ON");
           }
           int room=active || idle?350:440;
-          d.print(16,top+19,primary,color,TextAlign::TOP_LEFT,fit(title,primary,room).c_str());
-          d.print(16,top+57,small,color,TextAlign::TOP_LEFT,fit(subtitle,small,room).c_str());
+          d.print(16,top+14,primary,color,TextAlign::TOP_LEFT,fit(title,primary,room).c_str());
+          d.print(16,top+52,small,color,TextAlign::TOP_LEFT,fit(subtitle,small,room).c_str());
         }
         tab_rule(72);
-        pair(606, "Previous", speaker_offset ? std::function<void()>{[this] { speaker_offset -= 5; command=Command::Discover; }} : nullptr,
-             "More speakers", speaker_offset + 5 < int(speaker_rows.size()) ?
-               std::function<void()>{[this] { speaker_offset += 5; command=Command::Discover; }} : nullptr);
+        pair(606, "Previous", speaker_offset ? std::function<void()>{[this] { speaker_offset -= speaker_count; command=Command::Discover; }} : nullptr,
+             "More speakers", speaker_offset + speaker_count < int(speaker_rows.size()) ?
+               std::function<void()>{[this] { speaker_offset += speaker_count; command=Command::Discover; }} : nullptr);
         break;
       case Page::Group: {
         header("Group speakers", [this]{go(Page::Playing);});

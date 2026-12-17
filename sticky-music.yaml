@@ -4,6 +4,9 @@ substitutions:
 esphome:
   name: sticky-music
   friendly_name: Sticky Music
+  project:
+    name: wardmatter.sticky_music
+    version: "1.1.0"
   min_version: 2026.11.0
   includes: [sticky_setup.h, sticky_gt911.h, music_ui.h, sticky_ma.h, sticky_sleep.h]
   on_boot:
@@ -55,6 +58,8 @@ esp32:
       enable_idf_experimental_features: true
 psram:
   mode: octal
+dashboard_import:
+  package_import_url: github://wardmatter/sticky-music/sticky-music.yaml@main
 logger:
   hardware_uart: UART0
 wifi:
@@ -68,6 +73,9 @@ wifi:
     - script.execute: redraw
   on_disconnect:
     - script.execute: redraw
+api:
+  reboot_timeout: 0s
+  encryption: {}
 improv_serial:
 json:
 web_server_base:

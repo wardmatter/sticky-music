@@ -6,9 +6,13 @@ An ESPHome touchscreen remote for [Music Assistant](https://www.music-assistant.
 
 1. Connect the Sticky by USB data cable. Open [ESP Launchpad](https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/wardmatter/sticky-music/main/launchpad.toml) in desktop Chrome or Edge and select its serial port. Flashing replaces the existing firmware.
 2. Choose Wi-Fi on the touchscreen. Select **Pair with phone**, scan the code and enter your Music Assistant server URL and login on a trusted local network. Use HTTPS for the server if available.
-3. Pick a speaker. In **Settings**, configure the side buttons and deep sleep. Wi-Fi sleeps after 20 minutes. Triple-tap to reconnect. After deep sleep, press the top button.
+3. Pick a speaker. In **Settings**, configure the side buttons, **Wi-Fi sleep** (default 20 min) and **Deep sleep** (default 30 min). Each timer offers 5, 10, 20 or 30 minutes, or Never. Both count from your last interaction. Deep sleep takes priority. Triple-tap to wake from Wi-Fi sleep or press the top button to wake from either mode.
 
 For manual installation, download `sticky-music.factory.bin` from [Releases](https://github.com/wardmatter/sticky-music/releases/latest) and use [ESPHome Web](https://web.esphome.io/). This merged ESP32-S3 image starts at address 0. The public build uses USB for updates and contains no shared OTA password or Home Assistant API key.
+
+## ESPHome Device Builder
+
+Keep Sticky awake on the same local network as Device Builder. Look for **Sticky Music** under discovered devices and adopt it. Discovery requires mDNS. If the device runs an older build without dashboard discovery, update it first. Use a trusted network during setup because the factory API accepts unencrypted connections until provisioned. Enable encryption when adopting and install the personalized build over USB. Set both timers to Never for continuous connectivity.
 
 ## Build
 
