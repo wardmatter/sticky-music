@@ -205,7 +205,7 @@ pairForm.addEventListener('submit',async event=>{
 
 inline MaPortal ma_portal;
 
-enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, PartyUrl, PartyPlayer, PartyQueue, PartyConfig, PartySave };
+enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, PartyUrl, PartyPlayer, PartyQueue, PartyConfig, PartyRecheck, PartyTargetState, PartyCurrentState, PartySave };
 struct MaRequest {
   MaTask task;
   std::string command;
@@ -287,9 +287,10 @@ struct StickyMa {
     players();
   }
 
-  std::string party_queue, pending_url;
+  std::string party_queue, pending_url, party_previous, party_instance;
+  uint32_t party_checked_at=0;
   bool party_stale(const MaRequest &req) const {
-    return req.task>=MaTask::PartyUrl && (ui.page!=Page::Party ||
+    return req.task>=MaTask::PartyUrl && (ui.sleeping || ui.waking || ui.page!=Page::Party ||
            ui.party_generation!=req.offset || req.player!=ui.entity());
   }
   void party_request(MaTask task, std::string command, std::string args="{}") {
@@ -303,6 +304,11 @@ struct StickyMa {
     if (busy) return false;
     while (!jobs.empty() && party_stale(jobs.front())) jobs.pop_front();
     if (jobs.empty()) return false;
+    if(jobs.front().task==MaTask::PartySave && esphome::millis()-party_checked_at>5000U) {
+      jobs.pop_front();
+      ui.message="Check expired. Refresh Party.";
+      return false;
+    }
     active = std::move(jobs.front());
     jobs.pop_front();
     authorization_header = "Bearer " + (active.task == MaTask::Verify ? candidate.token : token);
@@ -489,7 +495,7 @@ struct StickyMa {
         pending_url.clear();
         ui.party_mismatch=false;
         if(player.empty()) {ui.message="Select a speaker first."; break;}
-        ui.message=change?"Switching Party...":"Checking Party destination...";
+        ui.message=change?"Checking both queues...":"Checking Party destination...";
         if(change) party_request(MaTask::PartyConfig,"config/providers",
             R"({"provider_domain":"party","include_values":true})");
         else check_party_queue();
@@ -504,6 +510,8 @@ struct StickyMa {
       auto row=filter.add<JsonObject>();
       row["domain"]=row["instance_id"]=row["enabled"]=true;
       row["values"]["mode"]["value"]=true;
+    } else if(task==MaTask::PartyTargetState || task==MaTask::PartyCurrentState) {
+      filter["queue_id"]=filter["state"]=true;
     } else if(task==MaTask::PartyQueue) {
       filter["queue_id"]=true;
     } else if (task == MaTask::IndexPage) {
@@ -599,6 +607,9 @@ struct StickyMa {
       case MaTask::PartyQueue:
       case MaTask::PartyPlayer:
       case MaTask::PartyConfig:
+      case MaTask::PartyRecheck:
+      case MaTask::PartyTargetState:
+      case MaTask::PartyCurrentState:
       case MaTask::PartySave:
       case MaTask::PartyUrl:
         ui.invite.clear();
@@ -889,6 +900,7 @@ struct StickyMa {
         if(id!=party_queue) {
           pending_url.clear();
           ui.invite.clear();
+          party_previous=id;
           ui.party_mismatch=true;
           ui.party_current=id.empty()?"No active destination":id;
           for(const auto &p:ui.players) if(p.entity==id) ui.party_current=p.label;
@@ -915,16 +927,47 @@ struct StickyMa {
         for(auto row:result.as<JsonArrayConst>()) {
           if(row["domain"]!="party" || !(row["enabled"]|true)) continue;
           if(!instance.empty()) return failed(0);
-          if(row["values"]["mode"]["value"]=="remote") {
+          if(row["values"]["mode"]["value"]!="venue") {
             ui.message="Choose Venue mode in MA Party.";
             return true;
           }
           instance=row["instance_id"]|"";
         }
-        if(instance.empty()) return failed(0);
+        if(instance.empty() || party_previous.empty()) return failed(0);
+        party_instance=instance;
+        party_request(MaTask::PartyRecheck,"party/player");
+        return false;
+      }
+      case MaTask::PartyRecheck: {
+        if(result.as<std::string>()!=party_previous) {
+          ui.message="Party changed. Refresh to check.";
+          return true;
+        }
+        party_checked_at=esphome::millis();
+        party_request(MaTask::PartyTargetState,"player_queues/get_active_queue",
+          arguments([&](JsonObject a){a["player_id"]=active.player;}));
+        return false;
+      }
+      case MaTask::PartyTargetState:
+      case MaTask::PartyCurrentState: {
+        // A provider save can reload Party. Never request one on a live cast,
+        // a paused session, a different group, or incomplete queue information.
+        const bool target=active.task==MaTask::PartyTargetState;
+        const auto &expected=target?party_queue:party_previous;
+        if(result["queue_id"]!=expected || result["state"].isNull() ||
+           esphome::millis()-party_checked_at>5000U) return failed(0);
+        if(result["state"]!="idle") {
+          ui.message=target?"Selected queue busy. No switch.":"Party queue busy. No switch.";
+          return true;
+        }
+        if(target) {
+          party_request(MaTask::PartyCurrentState,"player_queues/get_active_queue",
+            arguments([&](JsonObject a){a["player_id"]=party_previous;}));
+          return false;
+        }
         party_request(MaTask::PartySave,"config/providers/save",arguments([&](JsonObject a) {
           a["provider_domain"]="party";
-          a["instance_id"]=instance;
+          a["instance_id"]=party_instance;
           a["values"]["player"]=active.player;
         }));
         return false;

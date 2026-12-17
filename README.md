@@ -22,7 +22,7 @@ The managed template uses one device-specific API key for API and encrypted OTA.
 
 ## Party invitations
 
-Music Assistant shares one Party destination. Sticky compares it with the active queue of the selected speaker or group. If they differ, tap **Switch Party here** to change the Party plugin’s player for everyone. This persists on the server and needs permission to edit the Party provider. Use Venue mode and enable guest access. Sticky checks the queue again before showing the guest QR. The guest link follows Music Assistant if someone later changes the shared destination.
+Music Assistant shares one Party destination. Sticky compares it with the active queue of the selected speaker or group. If they differ, tap **Switch Party here** to change the Party plugin’s player for everyone. Sticky checks both the current and selected queues first. If either is playing, paused, or cannot be verified as idle, it cancels the switch. There is no delayed retry. Once both are idle, refresh the invitation and tap again. A successful change persists on the server and needs permission to edit the Party provider. Use Venue mode and enable guest access. Sticky checks the queue again before showing the guest QR. The guest link follows Music Assistant if someone later changes the shared destination.
 
 ## External component
 

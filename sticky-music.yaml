@@ -14,7 +14,7 @@ esphome:
   friendly_name: Sticky Music
   project:
     name: wardmatter.sticky_music
-    version: "0.9.3"
+    version: "0.9.4"
   min_version: 2026.12.1
   on_boot:
     - priority: 1250
@@ -63,7 +63,7 @@ esp32:
 psram:
   mode: octal
 dashboard_import:
-  package_import_url: github://wardmatter/sticky-music/device-builder.yaml@v0.9.3
+  package_import_url: github://wardmatter/sticky-music/device-builder.yaml@v0.9.4
   import_full_config: true
 logger:
   hardware_uart: UART0

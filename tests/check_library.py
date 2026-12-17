@@ -120,8 +120,38 @@ int main(){
  assert(ui.invite.empty() && ui.party_mismatch && m.jobs.empty());
  ui.draw(display,&font,&font,&display,&display,true,wifi);
  assert(ui.tap(230,550,true,true) && ui.command==Command::SwitchParty);
- m.send_ui_command();
- reply("config/providers",R"([{"domain":"party","instance_id":"party-x","enabled":true,"values":{"mode":{"value":"venue"}}}])");
+ auto check_switch=[&](){
+   m.send_ui_command();
+   reply("config/providers",R"([{"domain":"party","instance_id":"party-x","enabled":true,"values":{"mode":{"value":"venue"}}}])");
+   reply("party/player",R"("Google TV")");
+ };
+ auto retry=[&](){
+   assert(m.jobs.empty() && ui.invite.empty() && !ui.party_mismatch);
+   ui.go(Page::Party);m.send_ui_command();
+   reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+   reply("party/player",R"("Google TV")");
+   assert(ui.party_mismatch);
+   ui.command=Command::SwitchParty;
+ };
+ check_switch();
+ esphome::now+=5001;
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
+ retry();
+ check_switch();
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"playing"})");
+ retry();
+ for(auto blocked:{R"({"queue_id":"Google TV","state":"playing"})",
+                   R"({"queue_id":"Google TV","state":"paused"})",
+                   R"({"queue_id":"new-group","state":"idle"})",
+                   R"({"queue_id":"Google TV"})","null"}) {
+   check_switch();
+   reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
+   reply("player_queues/get_active_queue",blocked);
+   retry();
+ }
+ check_switch();
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
+ reply("player_queues/get_active_queue",R"({"queue_id":"Google TV","state":"idle"})");
  assert(m.begin() && m.active.command=="config/providers/save");
  assert(!deserializeJson(sent,m.body()));
  assert(sent["args"]["instance_id"]=="party-x" && sent["args"]["values"]["player"]=="test");
