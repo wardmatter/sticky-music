@@ -5,7 +5,7 @@ import subprocess
 root=Path(__file__).resolve().parents[1]
 ns={'__file__':str(root/'tests/check_ui.py')}
 exec((root/'tests/check_ui.py').read_text().split('with tempfile.TemporaryDirectory')[0],ns)
-src=(root/'sticky_ma.h').read_text()
+src=(root/'components/sticky_music/sticky_ma.h').read_text()
 src=src[src.index('enum class MaTask'):]
 src=src[:src.index('  void setup()')]+src[src.index('  bool connected()'):]
 src=src[:src.index('  bool poll_pair()')]+src[src.index('  void request_queue('):]
@@ -16,7 +16,7 @@ stub=ns['stub'].replace('void save(T*){}','bool save(T*){return true;}')+'''
 struct MaCredentials {char server[128],token[4096];};
 struct MaPortal {struct Submission{std::string server,token;};void close(std::string){}} ma_portal;
 '''
-touch=(root/'sticky_gt911.h').read_text()
+touch=(root/'components/sticky_music/sticky_gt911.h').read_text()
 stub+=r'''
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGD(...) ((void)0)

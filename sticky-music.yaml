@@ -1,14 +1,21 @@
 substitutions:
   panel_model: seeed-reterminal-sticky
 
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [sticky_music]
+
+sticky_music:
+
 esphome:
   name: sticky-music
   friendly_name: Sticky Music
   project:
     name: wardmatter.sticky_music
-    version: "0.9.1"
-  min_version: 2026.11.0
-  includes: [sticky_setup.h, sticky_gt911.h, music_ui.h, sticky_ma.h, sticky_sleep.h]
+    version: "0.9.2"
+  min_version: 2026.12.1
   on_boot:
     - priority: 1250
       then:
@@ -38,9 +45,6 @@ esphome:
         - output.turn_on: touch_reset
         - delay: 60ms
         - lambda: sticky_touch.release_interrupt();
-        - lambda: |-
-            ui.init_keys();
-            sticky_ma.setup();
         - component.update: battery_level
         - lambda: |-
             if (!id(sticky_wifi).is_connected()) {
@@ -59,7 +63,8 @@ esp32:
 psram:
   mode: octal
 dashboard_import:
-  package_import_url: github://wardmatter/sticky-music/sticky-music.yaml@main
+  package_import_url: github://wardmatter/sticky-music/device-builder.yaml@v0.9.2
+  import_full_config: true
 logger:
   hardware_uart: UART0
 wifi:

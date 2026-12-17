@@ -3,28 +3,20 @@ set -euo pipefail
 sha=$(git rev-parse HEAD)
 tag=build-$sha
 repo=wardmatter/sticky-music
-title="Sticky Music · ${sha:0:10}"
-notes="Seeed reTerminal Sticky (SSD1677). Merged USB image at offset 0x0. Source: $sha"
-# Use a version tag on version changes. Other commits keep their unique build tags.
 version_at() {
   git show "$1:sticky-music.yaml" 2>/dev/null | sed -n 's/^    version: "\([0-9.]*\)"$/\1/p' || true
 }
 version=$(version_at HEAD)
+title="Sticky Music $version · Build ${GITHUB_RUN_NUMBER:-local}"
 if [[ -n "$version" && "$version" != "$(version_at HEAD^)" ]]; then
   tag="v$version"
   title="Sticky Music $version"
-  if [[ "$version" == 0.9.1 ]]; then
-    notes="Opens Play with the last controlled speaker or its playing group. Falls back to the first available speaker or group.
-
-- Six speakers per page
-- Independent Wi-Fi and deep sleep timers (5, 10, 20, 30 minutes or Never)
-- ESPHome Device Builder discovery and adoption
-
-[Flash with ESP Launchpad](https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/wardmatter/sticky-music/main/launchpad.toml)
-
-$notes"
-  fi
 fi
+notes="Seeed reTerminal Sticky (SSD1677) · ESPHome ${ESPHOME_VERSION:?}
+
+[Flash via USB](https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/wardmatter/sticky-music/main/launchpad.toml) · [Device Builder and encrypted OTA](https://github.com/$repo/blob/$sha/README.md#esphome-device-builder)
+
+The factory image is for USB at address 0. For OTA, compile your personalized YAML. Source: $sha"
 mkdir -p dist
 cp .esphome/build/sticky-music/build/firmware.factory.bin dist/sticky-music.factory.bin
 cd dist

@@ -12,17 +12,30 @@ For manual installation, download `sticky-music.factory.bin` from [Releases](htt
 
 ## ESPHome Device Builder
 
-Keep Sticky awake on the same local network as Device Builder. Look for **Sticky Music** under discovered devices and adopt it. Discovery requires mDNS. If the device runs an older build without dashboard discovery, update it first. Use a trusted network during setup because the factory API accepts unencrypted connections until provisioned. Enable encryption when adopting and install the personalized build over USB. Set both timers to Never for continuous connectivity.
+Use ESPHome 2026.12.1 or newer. Keep Sticky awake on the same network as Device Builder. Set both sleep timers to Never during setup. Discovery requires mDNS.
+
+- **New public installation:** Use a trusted network. The public image offers API provisioning and has no OTA listener. Adopt it and check that your YAML matches [device-builder.yaml](device-builder.yaml). Save a unique 32-byte base64 API key as `sticky_api_key` in Device Builder secrets. Reuse the existing key if already provisioned. Install this personalized build once by USB to enable encrypted OTA.
+- **Existing encrypted OTA installation:** Back up your YAML and secrets. Reuse the installed API key, hostname and any private overrides. If discovery still points to an older configuration, use [device-builder.yaml](device-builder.yaml) instead. Verify the OTA section and compile before installing wirelessly. Do not upload the merged factory file over OTA.
+- **Legacy password-only OTA:** Follow [ESPHome’s migration steps](https://esphome.io/components/ota/esphome/). Keep the old OTA password during the first encrypted-API build. Only switch to the encryption-only template after confirming the device offers encryption.
+
+The managed template uses one device-specific API key for API and encrypted OTA. Keep the key private. Wi-Fi is configured on the touchscreen. New firmware is never pushed to your device automatically.
+
+## External component
+
+The [sticky_music component](components/sticky_music) contains the touch, setup, Music Assistant, display and sleep code. Import the complete package as shown in the managed template. It supplies the hardware, fonts and automations the component needs. The package loads the component from its own checkout so the YAML and C++ share one version. To upgrade, change the package tag, review the changes and compile before installing.
 
 ## Build
 
-Clone this repo and run these commands with Python 3.12 in a virtual environment.
+Clone this repository and use a Python 3.13 virtual environment.
 
 ```sh
-python -m pip install esphome==2026.11.0
+python -m pip install --upgrade esphome
 esphome compile sticky-music.yaml
+python tests/check_ui.py
+python tests/check_library.py
+bash scripts/check-managed.sh
 ```
 
-GitHub Actions tests and releases each new commit pushed to `main` with a SHA-256 checksum. The installer follows the latest successful head build.
+GitHub Actions resolves the latest stable release from [ESPHome](https://github.com/esphome/esphome/releases/latest) and installs that exact version from PyPI. Each commit to main must pass both test suites and both firmware builds before publication. The managed test uses disposable credentials and its binary is discarded. The daily compatibility build and manual runs provide a USB firmware artifact. Daily checks leave the published release and installer unchanged.
 
 The [Music Assistant mark](https://github.com/music-assistant/frontend/blob/HEAD/public/favicon.svg) is adapted for monochrome. IBM Plex and Noto font licenses are included in `fonts/`.

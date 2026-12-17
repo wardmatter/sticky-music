@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess, tempfile
 
 root = Path(__file__).resolve().parents[1]
-ui = (root/'music_ui.h').read_text()
+ui = (root/'components/sticky_music/music_ui.h').read_text()
 stub = r'''
 #include <cassert>
 #include <string>

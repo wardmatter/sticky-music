@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '27 4 * * *'
 permissions:
   contents: write
 jobs:
@@ -10,13 +12,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
-      - run: python -m pip install esphome==2026.11.0
+          python-version: '3.13'
+      - name: Resolve the official stable ESPHome release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api repos/esphome/esphome/releases/latest --jq .tag_name)
+          [[ "$version" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]]
+          python -m pip install "esphome==$version"
+          esphome version
+          echo "ESPHOME_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Built with ESPHome $version" >> "$GITHUB_STEP_SUMMARY"
       - name: Test, build and publish each incoming commit
         env:
           BEFORE: ${{ github.event.before }}
@@ -32,5 +44,15 @@ jobs:
             python tests/check_ui.py
             esphome compile sticky-music.yaml
             python tests/check_library.py
-            bash scripts/release.sh
+            bash scripts/check-managed.sh
+            if [[ "$GITHUB_EVENT_NAME" != schedule && "$GITHUB_REF" == refs/heads/main ]]; then
+              bash scripts/release.sh
+            fi
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticky-music-esphome-${{ env.ESPHOME_VERSION }}
+          path: .esphome/build/sticky-music/build/firmware.factory.bin
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
