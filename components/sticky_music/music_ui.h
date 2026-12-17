@@ -14,7 +14,7 @@
 #include <vector>
 
 enum class Page { Playing, Library, Keyboard, Result, Party, Speakers, Queue, Connection, Settings, Buttons, Sources, History, Group, Letters, Mixer, SleepOptions };
-enum class Command { None, Discover, Queue, QueuePage, Browse, Play, Control, Source, History, Party, Pair, Group, Letters, Inputs, Resume, Volume, Disconnect };
+enum class Command { None, Discover, Queue, QueuePage, Browse, Play, Control, Source, History, Party, SwitchParty, Pair, Group, Letters, Inputs, Resume, Volume, Disconnect };
 
 struct MusicPlayer {
   std::string entity, label, state, title, artist, group, recent;
@@ -395,6 +395,13 @@ struct MusicUI {
   std::vector<Item> items;
   std::string query, next, message, invite, party_speaker, chosen_uri, chosen_name;
   std::string enqueue, control_action;
+  std::string party_target, party_current;
+  bool party_mismatch=false;
+  int party_generation=0;
+  std::string party_label() {
+    auto &p=player();
+    return p.label+(p.group.empty()?"":" + "+p.group);
+  }
   uint32_t invite_start = 0, invite_duration = 0;
 
   MusicPlayer &player() {
@@ -493,6 +500,14 @@ struct MusicUI {
       next.clear();
       return true;
     }
+    if (page==Page::Party && (party_target!=entity() || previous.group!=player().group)) {
+      ++party_generation;
+      party_target=entity();
+      invite.clear();
+      party_mismatch=false;
+      message="Speaker changed. Refresh Party.";
+      return true;
+    }
     const uint32_t minute = snapshot_time / 60000;
     static uint32_t displayed_minute = 0;
     bool refresh_time = minute != displayed_minute;
@@ -584,6 +599,11 @@ struct MusicUI {
   void go(Page destination) {
     message.clear();
     if (page == Page::Queue && destination != Page::Queue) queue_loading = false;
+    if(page==Page::Party || destination==Page::Party) {
+      ++party_generation;
+      invite.clear();
+      party_mismatch=false;
+    }
     page = destination;
     if (destination == Page::Speakers) command = Command::Discover;
     if (destination == Page::Playing) command = Command::Queue;
@@ -1509,7 +1529,18 @@ struct MusicUI {
         break;
       case Page::Party:
         header("Party");
-        if (invite.empty()) text(16, 128, message.empty() ? "No active invitation" : message);
+        if(party_mismatch && party_target==entity()) {
+          text(20,112,"Current Party destination");
+          primary_text(20,151,party_current,440);
+          d.filled_rectangle(0,211,width,3,black);
+          text(20,246,"Selected speaker or group");
+          primary_text(20,285,party_label(),440);
+          text(20,367,"Switching affects all guests.");
+          text(20,410,"The setting stays in Music Assistant.",false,440);
+          button(16,510,448,76,"Switch Party here",[this,target=party_target]{
+            if(party_mismatch && target==entity()) command=Command::SwitchParty;
+          },true);
+        } else if (invite.empty()) text(16, 128, message.empty() ? "No active invitation" : message,false,448);
         else {
           primary_text(16,106,caps(party_speaker),240);
           d.print(464,120,small,black,TextAlign::CENTER_RIGHT,"Scan to request");

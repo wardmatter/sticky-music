@@ -205,7 +205,7 @@ pairForm.addEventListener('submit',async event=>{
 
 inline MaPortal ma_portal;
 
-enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, PartyUrl, PartyPlayer };
+enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, PartyUrl, PartyPlayer, PartyQueue, PartyConfig, PartySave };
 struct MaRequest {
   MaTask task;
   std::string command;
@@ -287,8 +287,22 @@ struct StickyMa {
     players();
   }
 
+  std::string party_queue, pending_url;
+  bool party_stale(const MaRequest &req) const {
+    return req.task>=MaTask::PartyUrl && (ui.page!=Page::Party ||
+           ui.party_generation!=req.offset || req.player!=ui.entity());
+  }
+  void party_request(MaTask task, std::string command, std::string args="{}") {
+    add({task,std::move(command),std::move(args),ui.party_target,ui.party_generation},true);
+  }
+  void check_party_queue() {
+    party_request(MaTask::PartyQueue,"player_queues/get_active_queue",
+      arguments([](JsonObject a){a["player_id"]=ui.party_target;}));
+  }
   bool begin() {
-    if (busy || jobs.empty()) return false;
+    if (busy) return false;
+    while (!jobs.empty() && party_stale(jobs.front())) jobs.pop_front();
+    if (jobs.empty()) return false;
     active = std::move(jobs.front());
     jobs.pop_front();
     authorization_header = "Bearer " + (active.task == MaTask::Verify ? candidate.token : token);
@@ -465,18 +479,34 @@ struct StickyMa {
           }), player}, true);
         break;
       }
-      case Command::Party:
-        if (!pending(MaTask::PartyUrl)) {
-          ui.message = "Getting invitation...";
-          add({MaTask::PartyUrl, "party/url", "{}", {}}, true);
-        }
+      case Command::SwitchParty:
+      case Command::Party: {
+        const bool change=ui.command==Command::SwitchParty;
+        if(change && (!ui.party_mismatch || player!=ui.party_target)) break;
+        ++ui.party_generation;
+        ui.party_target=player;
+        ui.invite.clear();
+        pending_url.clear();
+        ui.party_mismatch=false;
+        if(player.empty()) {ui.message="Select a speaker first."; break;}
+        ui.message=change?"Switching Party...":"Checking Party destination...";
+        if(change) party_request(MaTask::PartyConfig,"config/providers",
+            R"({"provider_domain":"party","include_values":true})");
+        else check_party_queue();
         break;
+      }
       default: break;
     }
   }
 
   static void filters(MaTask task, JsonDocument &filter) {
-    if (task == MaTask::IndexPage) {
+    if(task==MaTask::PartyConfig) {
+      auto row=filter.add<JsonObject>();
+      row["domain"]=row["instance_id"]=row["enabled"]=true;
+      row["values"]["mode"]["value"]=true;
+    } else if(task==MaTask::PartyQueue) {
+      filter["queue_id"]=true;
+    } else if (task == MaTask::IndexPage) {
       auto row=filter.add<JsonObject>();
       row["name"]=true;
     } else if (task == MaTask::Index) {
@@ -509,6 +539,7 @@ struct StickyMa {
   bool failed(int status) {
     busy = false;
     authorization_header.clear();
+    if(party_stale(active)) return false;
     if (active.task == MaTask::Verify) {
       candidate = {};
       ui.ma_pair_status = status == 401 || status == 403
@@ -565,10 +596,16 @@ struct StickyMa {
         ui.loading = ui.library_has_more = false;
         ui.message = "Music Assistant library unavailable";
         return ui.page == Page::Library;
+      case MaTask::PartyQueue:
+      case MaTask::PartyPlayer:
+      case MaTask::PartyConfig:
+      case MaTask::PartySave:
       case MaTask::PartyUrl:
         ui.invite.clear();
-        ui.message = "Enable guest access in the Music Assistant Party plugin.";
-        return ui.page == Page::Party;
+        ui.message=status==403?"Party access denied by MA.":
+          active.task==MaTask::PartyUrl?"Check Party guest access in MA.":
+          "Cannot confirm Party. Try refresh.";
+        return ui.page==Page::Party;
       case MaTask::Play:
       case MaTask::Control:
         if (active.command=="player_queues/resume" && selected) {
@@ -608,7 +645,13 @@ struct StickyMa {
   bool handle(int status, const std::string &payload) {
     busy = false;
     authorization_header.clear();
+    if(party_stale(active)) return false;
     if (status < 200 || status >= 300) return failed(status);
+    if(active.task==MaTask::PartySave) {
+      // Saving can reload the provider. Never infer success from HTTP status.
+      check_party_queue();
+      return false;
+    }
     if (active.task==MaTask::Volume) {
       if (ui.message=="Volume change failed") ui.message.clear();
       return false;
@@ -836,21 +879,55 @@ struct StickyMa {
         ui.loading = false;
         return ui.page == Page::Library;
       }
-      case MaTask::PartyUrl: {
-        const char *url = result.as<const char *>();
-        if (!url) return failed(404);
-        ui.set_invite(url, "", 5);
-        ui.message.clear();
-        if (!pending(MaTask::PartyPlayer)) add({MaTask::PartyPlayer, "party/player", "{}", {}}, true);
-        return ui.page == Page::Party;
-      }
+      case MaTask::PartyQueue:
+        party_queue=result["queue_id"] | active.player.c_str();
+        if(party_queue.empty()) return failed(0);
+        party_request(MaTask::PartyPlayer,"party/player");
+        return false;
       case MaTask::PartyPlayer: {
-        const char *id = result.as<const char *>();
-        if (id) {
-          auto it = std::find_if(ui.players.begin(), ui.players.end(), [id](const auto &p) { return p.entity == id; });
-          if (it != ui.players.end()) ui.party_speaker = it->label;
+        std::string id=result.as<const char*>()?result.as<const char*>():"";
+        if(id!=party_queue) {
+          pending_url.clear();
+          ui.invite.clear();
+          ui.party_mismatch=true;
+          ui.party_current=id.empty()?"No active destination":id;
+          for(const auto &p:ui.players) if(p.entity==id) ui.party_current=p.label;
+          return true;
         }
-        return ui.page == Page::Party;
+        if(pending_url.empty()) {
+          party_request(MaTask::PartyUrl,"party/url");
+          return false;
+        }
+        ui.set_invite(pending_url,ui.party_label(),5);
+        pending_url.clear();
+        ui.message.clear();
+        return true;
+      }
+      case MaTask::PartyUrl: {
+        const char *url=result.as<const char*>();
+        if(!url || !*url || strlen(url)>1024) return failed(404);
+        pending_url=url;
+        party_request(MaTask::PartyPlayer,"party/player");
+        return false;
+      }
+      case MaTask::PartyConfig: {
+        std::string instance;
+        for(auto row:result.as<JsonArrayConst>()) {
+          if(row["domain"]!="party" || !(row["enabled"]|true)) continue;
+          if(!instance.empty()) return failed(0);
+          if(row["values"]["mode"]["value"]=="remote") {
+            ui.message="Choose Venue mode in MA Party.";
+            return true;
+          }
+          instance=row["instance_id"]|"";
+        }
+        if(instance.empty()) return failed(0);
+        party_request(MaTask::PartySave,"config/providers/save",arguments([&](JsonObject a) {
+          a["provider_domain"]="party";
+          a["instance_id"]=instance;
+          a["values"]["player"]=active.player;
+        }));
+        return false;
       }
       default: return false;
     }

@@ -20,6 +20,10 @@ Use ESPHome 2026.12.1 or newer. Keep Sticky awake on the same network as Device 
 
 The managed template uses one device-specific API key for API and encrypted OTA. Keep the key private. Wi-Fi is configured on the touchscreen. New firmware is never pushed to your device automatically.
 
+## Party invitations
+
+Music Assistant shares one Party destination. Sticky compares it with the active queue of the selected speaker or group. If they differ, tap **Switch Party here** to change the Party plugin’s player for everyone. This persists on the server and needs permission to edit the Party provider. Use Venue mode and enable guest access. Sticky checks the queue again before showing the guest QR. The guest link follows Music Assistant if someone later changes the shared destination.
+
 ## External component
 
 The [sticky_music component](components/sticky_music) contains the touch, setup, Music Assistant, display and sleep code. Import the complete package as shown in the managed template. It supplies the hardware, fonts and automations the component needs. The package loads the component from its own checkout so the YAML and C++ share one version. To upgrade, change the package tag, review the changes and compile before installing.

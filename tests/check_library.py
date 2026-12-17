@@ -107,6 +107,44 @@ int main(){
  m.handle(200,R"json([{"player_id":"test","volume_level":24}])json");
  assert(ui.player().volume==24);
 
+ // Party uses one shared MA destination. Do not show the Google TV invitation.
+ ui.player().label="Studio";
+ ui.player().group="Hall";
+ ui.go(Page::Party);m.send_ui_command();
+ auto reply=[&](const char *cmd, const char *body) {
+   assert(m.begin() && m.active.command==cmd);
+   return m.handle(200,body);
+ };
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+ reply("party/player",R"("Google TV")");
+ assert(ui.invite.empty() && ui.party_mismatch && m.jobs.empty());
+ ui.draw(display,&font,&font,&display,&display,true,wifi);
+ assert(ui.tap(230,550,true,true) && ui.command==Command::SwitchParty);
+ m.send_ui_command();
+ reply("config/providers",R"([{"domain":"party","instance_id":"party-x","enabled":true,"values":{"mode":{"value":"venue"}}}])");
+ assert(m.begin() && m.active.command=="config/providers/save");
+ assert(!deserializeJson(sent,m.body()));
+ assert(sent["args"]["instance_id"]=="party-x" && sent["args"]["values"]["player"]=="test");
+ assert(sent["args"]["values"].size()==1);
+ m.handle(200,"{}");
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+ reply("party/player",R"("group-queue")");
+ reply("party/url",R"("https://example.org/join")");
+ assert(ui.invite.empty());
+ reply("party/player",R"("group-queue")");
+ assert(ui.invite=="https://example.org/join" && ui.party_speaker=="Studio + Hall");
+ ui.go(Page::Party);m.send_ui_command();
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+ reply("party/player",R"("group-queue")");
+ reply("party/url",R"("https://example.org/join")");
+ reply("party/player",R"("Google TV")");
+ assert(ui.invite.empty() && ui.party_mismatch);
+ ui.command=Command::SwitchParty;m.send_ui_command();
+ assert(m.begin());ui.go(Page::Playing);
+ m.handle(200,R"([{"domain":"party","instance_id":"party-x"}])");
+ assert(m.jobs.empty() && ui.invite.empty());
+
+
 }
 '''
 ui=ns['ui']
