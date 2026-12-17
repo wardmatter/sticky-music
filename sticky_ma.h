@@ -331,6 +331,8 @@ struct StickyMa {
     esphome::global_preferences->sync();
     jobs.clear();
     ui.selected = -1;
+    ui.remember_player("");
+    ui.startup_pending=true;
     ui.inputs.clear();
     ui.player_names.clear();
     ui.input_player.clear();
@@ -373,6 +375,9 @@ struct StickyMa {
   void send_ui_command() {
     const auto player = std::string(ui.entity());
     if (!connected()) return;
+    if(!player.empty() && (ui.command==Command::Volume || ui.command==Command::Control ||
+       ui.command==Command::Play || ui.command==Command::Source || ui.command==Command::Resume ||
+       ui.command==Command::Group)) ui.remember_player(player);
     switch (ui.command) {
       case Command::Group:
         if (ui.group_pending && !pending(MaTask::Group))
@@ -724,6 +729,7 @@ struct StickyMa {
           ui.ma_pair_pin.clear();
           ui.ma_pair_status.clear();
           ui.selected = -1;
+          ui.startup_pending=true;
           ui.page = Page::Speakers;
           ui.next.clear();
           ui.invite.clear();
@@ -767,7 +773,9 @@ struct StickyMa {
             ids("can_group_with",p.compatible);
           }
         }
+        const bool starting=ui.startup_pending;
         bool changed = ui.accept_players(std::move(roster));
+        if(starting && !ui.startup_pending && ui.page==Page::Playing) request_queue(false);
         if (ui.page == Page::Speakers && !pending(MaTask::Recent)) {
           for (int i=ui.speaker_offset; i<ui.speaker_offset+ui.speaker_count && i<int(ui.speaker_rows.size()); ++i) {
             auto &p = ui.players[ui.speaker_rows[i]];

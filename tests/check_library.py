@@ -39,7 +39,8 @@ int main(){
  auto &m=sticky_ma;m.token="test";
  m.players();assert(m.begin());
  m.handle(200,R"json([{"player_id":"test","name":"Kitchen","playback_state":"playing"},{"player_id":"device","display_name":"CD Player","hide_in_ui":true}])json");
- assert(ui.players.size()==1);ui.selected=0;
+ assert(ui.players.size()==1 && ui.selected==0 && ui.page==Page::Playing);
+ assert(m.begin() && m.active.task==MaTask::Status);m.handle(200,"{}");
  ui.open_inputs(true);m.send_ui_command();assert(m.begin());
  assert(m.active.command=="music/live_sources" && m.active.args.find("player_id")!=std::string::npos);
  m.handle(200,R"json([{"id":"aux","name":"Line-in"}])json");

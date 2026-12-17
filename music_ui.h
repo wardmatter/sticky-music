@@ -102,7 +102,20 @@ struct MusicUI {
     key_pref.save(&mapping);
     esphome::global_preferences->sync();
   }
+  struct LastPlayer { char id[256]{}; } last_player;
+  esphome::ESPPreferenceObject player_pref;
+  bool startup_pending=true;
+  void remember_player(const std::string &id) {
+    if(id==last_player.id || id.size()>=sizeof(last_player.id)) return;
+    last_player={};
+    std::copy(id.begin(),id.end(),last_player.id);
+    player_pref.save(&last_player);
+    esphome::global_preferences->sync();
+  }
   void init_keys() {
+    player_pref=esphome::global_preferences->make_preference<LastPlayer>(0x7B881507U,true);
+    player_pref.load(&last_player);
+    last_player.id[sizeof(last_player.id)-1]=0;
     key_pref=esphome::global_preferences->make_preference<Mapping>(0x7B881503U,true);
     key_pref.load(&mapping);
     idle_pref=esphome::global_preferences->make_preference<uint8_t>(0x7B881505U,true);
@@ -451,6 +464,19 @@ struct MusicUI {
         if (selected==i) { selected=root; next.clear(); }
       } else speaker_rows.push_back(i);
     }
+    // Only the first usable roster may navigate. Polls must not steal focus.
+    if (startup_pending && !speaker_rows.empty()) {
+      startup_pending=false;
+      selected=speaker_rows.front();
+      for(int i=0;i<int(players.size());++i) if(players[i].entity==last_player.id) {
+        int root=leader_index(i);
+        selected=players[root].state=="playing"?root:i;
+        break;
+      }
+      next.clear();
+      if(page==Page::Speakers) go(Page::Playing);
+      return true;
+    }
     if (group_check) {
       auto target = std::find_if(players.begin(),players.end(),[&](const auto &p){return p.entity==group_target;});
       if (target == players.end()) complete_group("Group unavailable");
@@ -548,6 +574,7 @@ struct MusicUI {
     });
     if (match == players.end()) return;
     selected = match - players.begin();
+    remember_player(entity_id);
     next.clear();
     message.clear();
     page = Page::Playing;
@@ -1130,6 +1157,12 @@ struct MusicUI {
 
     switch (page) {
       case Page::Speakers:
+        if(startup_pending && !players_loaded && !players_error) {
+          header("Now playing");
+          text(16,115,"Connecting to Music Assistant...");
+          button(16,186,448,60,"Settings",[this]{ page=Page::Settings; });
+          return;
+        }
         header("Speakers");
         if (players.empty()) {
           text(16, 115, players_error ? "Music Assistant list unavailable"

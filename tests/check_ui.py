@@ -87,7 +87,7 @@ int main(){
  auto tap=[&](int x,int y){assert(ui.tap(x,y,wifi.online,true));render();};
  ui.accept_players({{"a","Alpha","idle"},{"b","Beta","playing","Song"}});
  assert(ui.players[0].entity=="b");
- render();tap(55,150);
+ render();
  assert(ui.page==Page::Playing && ui.player().entity=="b");
  tap(240,310); assert(ui.control_action=="media_play_pause");
  tap(412,310); assert(ui.control_action=="media_next_track");
@@ -185,17 +185,25 @@ int main(){
  setup_ui={};ui=MusicUI{};
  std::vector<MusicPlayer> seven;
  for(int i=0;i<7;i++) seven.push_back({std::to_string(i),std::to_string(i),"idle"});
- ui.accept_players(seven);render();tap(330,670);assert(ui.speaker_offset==6);
+ ui.accept_players(seven);ui.go(Page::Speakers);render();tap(330,670);assert(ui.speaker_offset==6);
  tap(100,670);assert(ui.speaker_offset==0);
  auto sixth=ui.players[ui.speaker_rows[5]].entity;
  tap(120,600);assert(ui.player().entity==sixth);
- ui=MusicUI{};
+ auto remembered=ui.last_player;
+ ui=MusicUI{};ui.last_player=remembered;
+ ui.accept_players({});assert(ui.startup_pending);
+ ui.accept_players(seven);assert(ui.page==Page::Playing && ui.player().entity==sixth);
+ ui.go(Page::Speakers);ui.accept_players(seven);assert(ui.page==Page::Speakers);
+ ui=MusicUI{};ui.last_player=remembered;
  MusicPlayer lead{"l","Kitchen","playing","Song"}, child{"c","Hall","playing"};
  MusicPlayer extra{"e","Study","idle"}, other{"o","Office","idle"};
  lead.volume=20;child.volume=40;lead.group_level=30;lead.members={"c"};lead.compatible={"c","e"};
  ui.accept_players({child,lead,extra,other});
+ assert(ui.player().entity=="l" && ui.last_player.id==sixth);
+ ui=MusicUI{};ui.remember_player("c");
+ ui.accept_players({child,lead,extra,other});
  assert(ui.speaker_rows.size()==3 && ui.players[ui.speaker_rows[0]].entity=="l");
- render();tap(30,120);assert(ui.player().entity=="l");
+ render();assert(ui.page==Page::Playing && ui.player().entity=="l");
  ui.side_pair(1);assert(ui.volume_target=="l" && ui.volume_action=="group_volume_up");
  // Each edge and center belongs to the same discrete preset.
  for(int i=0;i<10;++i) {

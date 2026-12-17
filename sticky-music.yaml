@@ -6,7 +6,7 @@ esphome:
   friendly_name: Sticky Music
   project:
     name: wardmatter.sticky_music
-    version: "1.1.0"
+    version: "0.9.1"
   min_version: 2026.11.0
   includes: [sticky_setup.h, sticky_gt911.h, music_ui.h, sticky_ma.h, sticky_sleep.h]
   on_boot:
