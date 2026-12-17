@@ -1,0 +1,9 @@
+.esphome/
+.pio*/
+.venv/
+__pycache__/
+.DS_Store
+secrets*.yaml
+*.bin
+dist/
+previews/

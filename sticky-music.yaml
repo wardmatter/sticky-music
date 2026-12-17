@@ -1,0 +1,466 @@
+substitutions:
+  panel_model: seeed-reterminal-sticky
+
+esphome:
+  name: sticky-music
+  friendly_name: Sticky Music
+  min_version: 2026.11.0
+  includes: [sticky_setup.h, sticky_gt911.h, music_ui.h, sticky_ma.h, sticky_sleep.h]
+  on_boot:
+    - priority: 1250
+      then:
+        - lambda: sticky_sleep::resume();
+    - priority: 260
+      then:
+        - lambda: |-
+            id(sticky_wifi).set_keep_scan_results(true);
+            // Migrate Wi-Fi from the previously deployed firmware to ESPHome's
+            // stable provisioning slot before Wi-Fi starts.
+            using esphome::wifi::SavedWifiSettings;
+            auto stable = esphome::global_preferences->make_preference<SavedWifiSettings>(88491487U, true);
+            SavedWifiSettings saved{};
+            if (!stable.load(&saved) || saved.ssid[0] == '\0') {
+              auto prior = esphome::global_preferences->make_preference<SavedWifiSettings>(esphome::fnv1a_hash_extend(0x4fddffcbU, "2026.11.0"), true);
+              if (prior.load(&saved) && saved.ssid[0] != '\0') {
+                stable.save(&saved);
+                esphome::global_preferences->sync();
+              }
+            }
+    - priority: -100
+      then:
+        - delay: 250ms
+        - lambda: sticky_touch.hold_interrupt_low();
+        - output.turn_off: touch_reset
+        - delay: 6ms
+        - output.turn_on: touch_reset
+        - delay: 60ms
+        - lambda: sticky_touch.release_interrupt();
+        - lambda: |-
+            ui.init_keys();
+            sticky_ma.setup();
+        - component.update: battery_level
+        - lambda: |-
+            if (!id(sticky_wifi).is_connected()) {
+              setup_ui.scanning = true;
+              setup_ui.started = esphome::millis();
+            }
+        - script.execute: redraw
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 32MB
+  framework:
+    type: esp-idf
+    advanced:
+      enable_idf_experimental_features: true
+psram:
+  mode: octal
+logger:
+  hardware_uart: UART0
+wifi:
+  id: sticky_wifi
+  reboot_timeout: 0s
+  power_save_mode: LIGHT
+  on_connect:
+    - lambda: |-
+        ui.waking = false;
+        if (sticky_ma.connected()) sticky_ma.players();
+    - script.execute: redraw
+  on_disconnect:
+    - script.execute: redraw
+improv_serial:
+json:
+web_server_base:
+http_request:
+  id: ma_http
+  timeout: 12s
+  verify_ssl: true
+  follow_redirects: false
+output:
+  - platform: gpio
+    pin: GPIO41
+    id: touch_reset
+switch:
+  - platform: gpio
+    pin: GPIO45
+    id: power_hold
+    internal: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 1200
+  - platform: gpio
+    pin: GPIO46
+    id: power_lock
+    internal: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 1200
+  - platform: gpio
+    pin: {number: GPIO39, inverted: true}
+    id: charger_enable
+    internal: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 1200
+  - platform: gpio
+    pin: GPIO42
+    id: touch_power
+    internal: true
+    restore_mode: ALWAYS_ON
+    setup_priority: 1100
+spi:
+  clk_pin: GPIO13
+  mosi_pin: GPIO14
+  miso_pin: GPIO12
+i2c:
+  - id: touch_bus
+    scl: GPIO2
+    sda: GPIO3
+    frequency: 400kHz
+  - id: sensor_bus
+    scl: GPIO0
+    sda: GPIO1
+    frequency: 100kHz
+sensor:
+  - platform: template
+    id: battery_voltage
+    name: Battery voltage
+    device_class: voltage
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    id: battery_level
+    name: Battery
+    device_class: battery
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      // BQ27220 standard commands return little-endian words.
+      auto read_word = [](uint8_t reg) -> int {
+        uint8_t data[2];
+        if (id(sensor_bus).write_readv(0x55, &reg, 1, data, 2) != esphome::i2c::ERROR_OK)
+          return -1;
+        return data[0] | (data[1] << 8);
+      };
+      // Only use direction. Gauge scaling depends on the board sense resistor.
+      const int current = read_word(0x0C);
+      const bool charging = ui.external_power && current >= 0 && static_cast<int16_t>(current) > 0;
+      if (ui.charging != charging) {
+        ui.charging = charging;
+        id(redraw).execute();
+      }
+      const int mv = read_word(0x08);
+      const int soc = read_word(0x2C);
+      id(battery_voltage).publish_state(mv > 0 ? mv / 1000.0f : NAN);
+      return soc >= 0 && soc <= 100 ? float(soc) : NAN;
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: "return ui.battery != (std::isfinite(x) ? int(x) : -1);"
+            then:
+              - lambda: "ui.battery = std::isfinite(x) ? int(x) : -1;"
+              - script.execute: redraw
+font:
+  - file: "fonts/IBMPlexSans-Medium.ttf"
+    id: portrait_small
+    size: 20
+    glyphsets: [GF_Latin_Core]
+    extras:
+      - file: "fonts/NotoSansSC-Medium.ttf"
+        glyphs: !include fonts/SC.yaml
+      - file: "fonts/NotoSansKR-Medium.ttf"
+        glyphs: !include fonts/KR.yaml
+  - file: "fonts/IBMPlexSans-Bold.ttf"
+    id: portrait_primary
+    size: 22
+    glyphsets: [GF_Latin_Core]
+    extras:
+      - file: "fonts/NotoSansSC-Bold.ttf"
+        glyphs: !include fonts/SC.yaml
+      - file: "fonts/NotoSansKR-Bold.ttf"
+        glyphs: !include fonts/KR.yaml
+  - file: "fonts/IBMPlexSans-Bold.ttf"
+    id: portrait_large
+    size: 30
+    glyphsets: [GF_Latin_Core]
+  - file: "fonts/IBMPlexMono-Medium.ttf"
+    id: portrait_mono
+    size: 18
+    glyphs: "0123456789%?"
+  - file: "fonts/IBMPlexSans-Bold.ttf"
+    id: portrait_hero
+    size: 46
+    glyphsets: [GF_Latin_Core]
+qr_code:
+  - id: invitation
+    value: "https://example.invalid"
+    ecc: MEDIUM
+  - id: ma_pair_qr
+    value: "https://example.invalid"
+    ecc: MEDIUM
+display:
+  - platform: epaper_spi
+    id: panel
+    model: ${panel_model}
+    rotation: 90
+    full_update_every: 12
+    update_interval: never
+    lambda: |-
+      ui.draw(it,
+              id(portrait_small), id(portrait_large),
+              id(invitation), id(ma_pair_qr), sticky_ma.connected(), *id(sticky_wifi), id(portrait_mono), id(portrait_primary), id(portrait_hero));
+binary_sensor:
+  - platform: gpio
+    pin: GPIO9
+    name: External power
+    trigger_on_initial_state: true
+    device_class: plug
+    filters:
+      - delayed_on_off: 500ms
+    on_state:
+      then:
+        - lambda: ui.external_power = x;
+        - component.update: battery_level
+        - script.execute: redraw
+  - platform: gpio
+    id: side_key_0
+    pin:
+      number: GPIO4
+      mode: INPUT_PULLUP
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on_off: 30ms
+    on_click:
+      - min_length: 30ms
+        max_length: 699ms
+        then:
+          - script.execute:
+              id: side_action
+              index: 0
+      - min_length: 700ms
+        max_length: 5s
+        then:
+          - lambda: |-
+              ui.activity = esphome::millis();
+              ui.power_count=0;
+              if (ui.sleeping) ui.wake(*id(sticky_wifi));
+              else if (ui.activity > 5500) ui.toggle_touch_check();
+          - script.execute: redraw
+  - platform: gpio
+    id: side_key_1
+    pin:
+      number: GPIO5
+      mode: INPUT_PULLUP
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on_off: 15ms
+    on_press:
+      - script.execute:
+          id: side_action
+          index: 1
+  - platform: gpio
+    id: side_key_2
+    pin:
+      number: GPIO6
+      mode: INPUT_PULLUP
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on_off: 15ms
+    on_press:
+      - script.execute:
+          id: side_action
+          index: 2
+interval:
+  - interval: 15ms
+    then:
+      - lambda: |-
+          if (ui.finish_power(id(side_key_0).state) && id(sticky_wifi).is_connected() && sticky_ma.connected())
+            sticky_ma.send_ui_command();
+          ui.touch_changed = false;
+          int x, y;
+          if (!sticky_touch.poll(*id(touch_bus), x, y, ui.touch_check)) return;
+          if (ui.sleeping) {
+            if (sticky_touch.moved) return;
+            if (!ui.wake_tap()) return;
+            ui.wake(*id(sticky_wifi));
+            ui.touch_changed = true;
+            return;
+          }
+          if (ui.waking) return;
+          ui.activity = esphome::millis();
+          if (!ui.tap(x, y, id(sticky_wifi).is_connected(), id(panel).is_idle(), sticky_touch.moved ? sticky_touch.end_x : -1, sticky_touch.end_x)) return;
+          ui.touch_changed = true;
+          if (ui.command == Command::Pair) {
+            ui.ma_pair_pin = ma_portal.open();
+            ui.ma_pair_status = "Pairing closes after three minutes.";
+            char address[64];
+            ui.ma_pair_address.clear();
+            for (const auto &ip : id(sticky_wifi).get_ip_addresses()) {
+              if (ip.is_ip4() && ip.is_set()) {
+                ui.ma_pair_address = std::string("http://") + ip.str_to(address) + "/ma/setup";
+                break;
+              }
+            }
+            if (ui.ma_pair_address.empty()) {
+              ma_portal.close("An IPv4 address is required for this setup.");
+              ui.ma_pair_pin.clear();
+              ui.ma_pair_status = "Waiting for an IPv4 address.";
+              return;
+            }
+            id(ma_pair_qr).set_value(ui.ma_pair_address + "#" + ui.ma_pair_pin);
+          } else if (ui.command == Command::Disconnect) {
+            sticky_ma.forget("Connection removed from this Sticky.");
+          } else {
+            sticky_ma.send_ui_command();
+          }
+      - if:
+          condition:
+            lambda: return ui.touch_changed;
+          then:
+            - script.execute: redraw
+  - interval: 250ms
+    then:
+      - if:
+          condition:
+            lambda: return ui.expire_button_feedback(id(panel).is_idle());
+          then:
+            - script.execute: redraw
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              if (ui.sleeping) {
+                if (!ui.deep_due() || !id(panel).is_idle() || id(side_key_0).state) return false;
+                if (!ui.deep_notice) {
+                  ui.deep_notice = true;
+                  return true;
+                }
+                // The retained panel must finish displaying the new wake instructions.
+                if (ui.deep_drawn && esphome::millis() - ui.deep_drawn >= 2000)
+                  sticky_sleep::enter();
+                return false;
+              }
+              uint32_t idle = esphome::millis() - ui.activity;
+              if (ui.waking && idle >= 15000) {
+                ui.waking = false;
+                return true;
+              }
+              if (ui.idle_due() && !sticky_ma.busy && !setup_ui.connecting && id(panel).is_idle()) {
+                ui.sleep(*id(sticky_wifi));
+                return true;
+              }
+              return setup_ui.tick(*id(sticky_wifi));
+          then:
+            - script.execute: redraw
+  - interval: 250ms
+    then:
+      - if:
+          condition:
+            lambda: return sticky_ma.poll_pair();
+          then:
+            - script.execute: redraw
+  - interval: 20ms
+    then:
+      - lambda: |-
+          if (id(sticky_wifi).is_connected()) sticky_ma.refresh_volume();
+      - if:
+          condition:
+            lambda: return id(sticky_wifi).is_connected() && sticky_ma.begin();
+          then:
+            - script.execute: ma_request
+  - interval: 2s
+    then:
+      - lambda: |-
+          if (id(sticky_wifi).is_connected() && (ui.group_check ||
+              (!ui.volume_dirty && (ui.page==Page::Playing || ui.page==Page::Mixer))))
+            sticky_ma.players();
+  - interval: 12s
+    then:
+      - if:
+          condition:
+            lambda: return id(sticky_wifi).is_connected() && sticky_ma.connected();
+          then:
+            - lambda: |-
+                sticky_ma.players();
+                if (ui.page == Page::Playing) sticky_ma.request_queue(false);
+      - if:
+          condition:
+            lambda: |-
+              if (!ui.expire_invite()) return false;
+              if (sticky_ma.connected() && ui.page == Page::Party) {
+                ui.command = Command::Party;
+                sticky_ma.send_ui_command();
+              }
+              return true;
+          then:
+            - script.execute: redraw
+script:
+  - id: side_action
+    parameters:
+      index: int
+    then:
+      - lambda: |-
+          if (!index && sticky_sleep::waking_from_key && esphome::millis()<1800) return;
+          ui.activity = esphome::millis();
+          auto &wifi = *id(sticky_wifi);
+          if (ui.sleeping) { ui.wake(wifi); return; }
+          if (ui.waking) return;
+          if (!index && !ui.mapping.playback) { ui.sleep(wifi); return; }
+          if (!wifi.is_connected() || !sticky_ma.connected() || ui.selected < 0) {
+            if (wifi.is_connected() && sticky_ma.connected()) ui.go(Page::Speakers);
+            return;
+          }
+          if (!index) {ui.count_power(); return;}
+          ui.side_pair(index);
+          sticky_ma.send_ui_command();
+      - if:
+          condition:
+            lambda: return ui.sleeping || ui.waking || ui.selected < 0 || (index!=0 && !ui.mapping.tracks);
+          then:
+            - script.execute: redraw
+  - id: redraw
+    mode: single
+    then:
+      - delay: 35ms
+      - wait_until:
+          condition:
+            lambda: return id(panel).is_idle();
+          timeout: 5s
+      - if:
+          condition:
+            lambda: return id(panel).is_idle();
+          then:
+            - component.update: panel
+  - id: ma_request
+    then:
+      - http_request.post:
+          url: !lambda return sticky_ma.url();
+          request_headers:
+            Authorization: !lambda return sticky_ma.authorization_header.c_str();
+            Content-Type: application/json
+            Accept: application/json
+          body: !lambda return sticky_ma.body();
+          capture_response: true
+          max_response_buffer_size: 196608
+          on_response:
+            then:
+              - if:
+                  condition:
+                    lambda: |-
+                      bool changed = sticky_ma.handle(response->status_code, body);
+                      if (changed && ui.page == Page::Party && !ui.invite.empty())
+                        id(invitation).set_value(ui.invite);
+                      return changed;
+                  then:
+                    - script.execute: redraw
+          on_error:
+            then:
+              - if:
+                  condition:
+                    lambda: return sticky_ma.failed(0);
+                  then:
+                    - script.execute: redraw
