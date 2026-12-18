@@ -142,7 +142,7 @@ int main(){
  retry();
  for(auto blocked:{R"({"queue_id":"Google TV","state":"playing"})",
                    R"({"queue_id":"Google TV","state":"paused"})",
-                   R"({"queue_id":"new-group","state":"idle"})",
+                   R"({"queue_id":"new-group","state":"playing"})",
                    R"({"queue_id":"Google TV"})","null"}) {
    check_switch();
    reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
@@ -151,14 +151,28 @@ int main(){
  }
  check_switch();
  reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
- reply("player_queues/get_active_queue",R"({"queue_id":"Google TV","state":"idle"})");
+ reply("player_queues/get_active_queue",R"({"queue_id":"other-group","state":"idle"})");
+ reply("player_queues/get",R"({"queue_id":"Google TV","state":"paused"})");
+ retry();
+ check_switch();
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue","state":"idle"})");
+ reply("player_queues/get_active_queue",R"({"queue_id":"other-group","state":"idle"})");
+ reply("player_queues/get",R"({"queue_id":"Google TV","state":"idle"})");
  assert(m.begin() && m.active.command=="config/providers/save");
  assert(!deserializeJson(sent,m.body()));
- assert(sent["args"]["instance_id"]=="party-x" && sent["args"]["values"]["player"]=="test");
+ assert(sent["args"]["instance_id"]=="party-x" && sent["args"]["values"]["player"]=="group-queue");
  assert(sent["args"]["values"].size()==1);
+ std::string actual=sent["args"]["values"]["player"].as<std::string>();
  m.handle(200,"{}");
+ assert(!m.begin());esphome::now+=1200;
  reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
- reply("party/player",R"("group-queue")");
+ reply("party/player",R"("Google TV")");
+ assert(!m.begin() && !ui.party_mismatch);esphome::now+=2400;
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+ assert(m.begin() && m.active.command=="party/player");m.handle(503,"");
+ assert(!m.begin());esphome::now+=3600;
+ reply("player_queues/get_active_queue",R"({"queue_id":"group-queue"})");
+ reply("party/player",("\""+actual+"\"").c_str());
  reply("party/url",R"("https://example.org/join")");
  assert(ui.invite.empty());
  reply("party/player",R"("group-queue")");
