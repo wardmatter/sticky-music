@@ -14,7 +14,7 @@ esphome:
   friendly_name: Sticky Music
   project:
     name: wardmatter.sticky_music
-    version: "0.9.5"
+    version: "0.9.6"
   min_version: 2026.12.1
   on_boot:
     - priority: 1250
@@ -63,7 +63,7 @@ esp32:
 psram:
   mode: octal
 dashboard_import:
-  package_import_url: github://wardmatter/sticky-music/device-builder.yaml@v0.9.5
+  package_import_url: github://wardmatter/sticky-music/device-builder.yaml@v0.9.6
   import_full_config: true
 logger:
   hardware_uart: UART0
@@ -286,6 +286,10 @@ binary_sensor:
       - script.execute:
           id: side_action
           index: 2
+time:
+  - platform: sntp
+    id: ma_clock
+    timezone: UTC
 interval:
   - interval: 15ms
     then:
@@ -366,7 +370,13 @@ interval:
                 ui.sleep(*id(sticky_wifi));
                 return true;
               }
-              return setup_ui.tick(*id(sticky_wifi));
+              ui.epoch=id(ma_clock).now().timestamp;
+              static int last_left=0;
+              int left=ui.timer_remaining();
+              bool timer_changed=left!=last_left;
+              last_left=left;
+              return setup_ui.tick(*id(sticky_wifi)) ||
+                (timer_changed && (ui.page==Page::Playing || ui.page==Page::PlaybackTimer));
           then:
             - script.execute: redraw
   - interval: 250ms
@@ -399,7 +409,10 @@ interval:
           then:
             - lambda: |-
                 sticky_ma.players();
-                if (ui.page == Page::Playing) sticky_ma.request_queue(false);
+                if (ui.page == Page::Playing) {
+                  sticky_ma.request_queue(false);
+                  sticky_ma.read_timer();
+                }
       - if:
           condition:
             lambda: |-

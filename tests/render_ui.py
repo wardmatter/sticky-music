@@ -1,5 +1,5 @@
 """Render deterministic desktop previews and verify touch bounds and edge pixels.
-Run from reterminal-sticky after compiling with ESPHome 2026.11.0.
+Run from reterminal-sticky after compiling with ESPHome 2026.12.1.
 Requires Pillow, qrcode and a C++20 compiler. Fixtures are ASCII only.
 Only generated font arrays are read from the build. QR codes are samples.
 """
@@ -121,6 +121,11 @@ int main(int argc, char **){
  for(string n:{"Password","Uppercase","Symbols","Numbers"}){shot(Settings,n);s.key_mode++;}
  s.key_mode=0;ui.show_password=true;shot(Settings,"Visible password");s.connecting=true;shot(Settings,"Joining");
  ui.sleeping=true;shot(Settings,"Wi-Fi asleep");ui.deep_notice=true;shot(Settings,"Deep sleep");ui.deep_notice=false;ui.sleeping=false;ui.waking=true;shot(Settings,"Reconnecting");ui.waking=false;ui.touch_check=true;ui.marker_x=210;ui.marker_y=372;shot(Settings,"Touch check");
+ connected=true;wifi.online=true;setup_ui={};ui.touch_check=false;ui.charging=ui.external_power=false;ui.message.clear();
+ ui.select_speaker("a");ui.player().mode=1;ui.epoch=1800000000U;
+ ui.player().timer_preset=30;ui.player().timer_expiry=ui.epoch+1800;
+ ui.next="All Blues / Miles Davis";shot(Playing,"Shuffle and timer");shot(PlaybackTimer,"Playback timer");
+ for(int i:{2,3,4}){ui.player().mode=i;shot(Playing,MusicUI::mode_names[i]);}
 }
 """
 )
@@ -218,6 +223,7 @@ groups = [
     "Tracks|Albums|Playlists|Radio|Favorites and inputs|Favorite tracks|Added descending|Letter picker|Search|Search results|Library item|No inputs|No matches|Loading library|No invitation",
     "Wi-Fi networks|Hidden network|Password|Uppercase|Symbols|Numbers|Visible password|Joining|Sign in|Phone pairing|Signed in|Settings|Change Wi-Fi|Side buttons|Playback shortcuts",
     "Scanning|No networks|Discovering|No speakers|Discovery error|Empty queue|Loading queue|Wi-Fi asleep|Reconnecting|Touch check|Deep sleep|Deep sleep options",
+    "Shuffle and timer|Playback timer|Repeat one|Repeat all|Infinite",
 ]
 names = "|".join(groups).split("|")
 assert set(names) == set(shots)
@@ -280,8 +286,12 @@ for f, ts in m.items():
         pixels = [im.getpixel((x+k*dx, y+k*dy)) for k in range(-7, 8)]
         assert pixels.count(0)==3 and pixels[0] and pixels[-1], (f,x,y,pixels)
     if f.startswith("screens/03-"):
+        seam(404,350,1,0)
+        seam(404,526,1,0)
         seam(240,645,1,0)  # Queue / Group speakers, right cell rendered first
         seam(192,731,1,0)  # navigation
+    if f.startswith("screens/54-"):
+        seam(240,171,0,1)
     if f.startswith("screens/11-"):
         seam(160,82,1,0)   # album and playlist tabs
         seam(240,251,0,1)  # first two tracks

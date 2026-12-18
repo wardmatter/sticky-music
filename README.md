@@ -20,6 +20,10 @@ Use ESPHome 2026.12.1 or newer. Keep Sticky awake on the same network as Device 
 
 The managed template uses one device-specific API key for API and encrypted OTA. Keep the key private. Wi-Fi is configured on the touchscreen. New firmware is never pushed to your device automatically.
 
+## Playback controls
+
+The two buttons beside **Up Next** control the selected output. Tap the mode icon to cycle through Sequence, Shuffle, Repeat one, Repeat all and Infinite (Music Assistant autoplay). Dynamic queues may restrict changes. Tap the clock to set a Music Assistant sleep timer for 15, 30, 45, 60 or 120 minutes. **Off** cancels it. The server handles playback even if Sticky sleeps. The countdown uses SNTP for clock synchronization.
+
 ## Party invitations
 
 Music Assistant shares one Party destination. Sticky compares it with the active queue of the selected speaker or group. If they differ, tap **Switch Party here** to change the Party plugin’s player for everyone. Sticky checks both the current and selected queues first. If either is playing, paused, or cannot be verified as idle, it cancels the switch. There is no delayed retry. Once both are idle, refresh the invitation and tap again. A successful change persists on the server and needs permission to edit the Party provider. Use Venue mode and enable guest access. Sticky checks the queue again before showing the guest QR. The guest link follows Music Assistant if someone later changes the shared destination.

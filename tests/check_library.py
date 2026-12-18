@@ -107,6 +107,46 @@ int main(){
  m.handle(200,R"json([{"player_id":"test","volume_level":24}])json");
  assert(ui.player().volume==24);
 
+ // Check the complete preset cycle against an active group queue.
+ bool shuffle=false,autoplay=false;
+ std::string repeat="off";
+ auto snapshot=[&](){
+   JsonDocument state;
+   state["queue_id"]="group-a";state["repeat_mode"]=repeat;
+   state["shuffle_enabled"]=shuffle;state["autoplay_enabled"]=autoplay;
+   std::string body;serializeJson(state,body);return body;
+ };
+ for(int i=1;i<=5;++i) {
+   ui.command=Command::Mode;m.send_ui_command();assert(m.begin() && m.active.task==MaTask::ModeRead);
+   m.handle(200,snapshot());
+   while(m.pending(MaTask::ModeWrite)) {
+     assert(m.begin() && m.active.task==MaTask::ModeWrite);
+     assert(!deserializeJson(sent,m.active.args) && sent["queue_id"]=="group-a");
+     if(m.active.command=="player_queues/repeat") repeat=sent["repeat_mode"].as<std::string>();
+     else if(m.active.command=="player_queues/shuffle") shuffle=sent["shuffle_enabled"].as<bool>();
+     else {assert(m.active.command=="player_queues/autoplay");autoplay=sent["autoplay_enabled"].as<bool>();}
+     assert(!(autoplay && repeat!="off"));
+     m.handle(200,"null");
+   }
+   assert(shuffle==(i==1) && repeat==(i==2?"one":i==3?"all":"off") && autoplay==(i==4));
+   assert(m.begin() && m.active.task==MaTask::Status);
+   m.handle(200,snapshot());assert(ui.player().mode==i%5);
+ }
+ ui.epoch=1800000000U;
+ for(int n:MusicUI::durations) {
+   ui.page=Page::PlaybackTimer;ui.command=Command::TimerSet;ui.timer_choice=n;
+   m.send_ui_command();assert(m.begin());
+   assert(m.active.command==(n?"players/sleep_timer/set":"players/sleep_timer/clear"));
+   assert(!deserializeJson(sent,m.active.args) && sent["player_id"]=="test");
+   if(n) assert(sent["seconds"]==60*n);else assert(sent["seconds"].isNull());
+   m.handle(200,n?std::to_string(ui.epoch+n*60)+".25":"null");
+   assert(ui.page==Page::Playing && ui.timer_remaining()==n);
+   if(n) {ui.epoch+=60;assert(ui.timer_remaining()==n-1);}
+ }
+ m.read_timer();assert(m.begin() && m.active.command=="players/sleep_timer/get");
+ m.handle(200,std::to_string(ui.epoch+900));assert(ui.timer_remaining()==15);
+ m.read_timer();assert(m.begin());m.handle(200,"null");assert(ui.timer_remaining()==0);
+
  // Party uses one shared MA destination. Do not show the Google TV invitation.
  ui.player().label="Studio";
  ui.player().group="Hall";

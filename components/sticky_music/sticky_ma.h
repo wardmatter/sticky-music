@@ -205,7 +205,7 @@ pairForm.addEventListener('submit',async event=>{
 
 inline MaPortal ma_portal;
 
-enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, PartyUrl, PartyPlayer, PartyQueue, PartyConfig, PartyRecheck, PartyTargetState, PartyCurrentState, PartyStoredState, PartySave };
+enum class MaTask { InputCheck, Volume, IndexPage, Index, Inputs, Group, Recent, Players, Verify, Status, QueueLookup, QueuePage, Library, Play, Control, ModeRead, ModeWrite, TimerRead, TimerWrite, PartyUrl, PartyPlayer, PartyQueue, PartyConfig, PartyRecheck, PartyTargetState, PartyCurrentState, PartyStoredState, PartySave };
 struct MaRequest {
   MaTask task;
   std::string command;
@@ -414,13 +414,66 @@ struct StickyMa {
     }),ui.entity(),offset});
   }
 
+  void read_timer() {
+    std::string id=ui.entity();
+    if(id.empty() || pending(MaTask::TimerRead) || pending(MaTask::TimerWrite)) return;
+    add({MaTask::TimerRead,"players/sleep_timer/get",
+      arguments([&](JsonObject a){a["player_id"]=id;}),id},true);
+  }
+
+  // MA exposes three separate settings. Only change flags that differ, and
+  // disable repeat before enabling autoplay (and vice versa).
+  bool mode_snapshot(JsonDocument &result, bool advance) {
+    if(active.player!=ui.entity()) return false;
+    const std::string queue=result["queue_id"]|"";
+    if(queue.empty() || result["repeat_mode"].isNull()) return advance && failed(0);
+    const bool shuffle=result["shuffle_enabled"]|false;
+    const bool autoplay=result["autoplay_enabled"]|(result["dont_stop_the_music_enabled"]|false);
+    const std::string repeat=result["repeat_mode"]|"off";
+    int current=repeat=="one"?2:repeat=="all"?3:autoplay?4:shuffle?1:0;
+    if(!advance) {
+      bool changed=ui.player().mode!=current;
+      ui.player().mode=current;
+      return changed && ui.page==Page::Playing;
+    }
+    if(result["is_dynamic"]|false) return failed(0);
+    const int mode=(current+1)%5;
+    auto setting=[&](const char *cmd,const char *key,auto value) {
+      add({MaTask::ModeWrite,std::string("player_queues/")+cmd,
+        arguments([&](JsonObject a){a["queue_id"]=queue;a[key]=value;}),active.player,mode});
+    };
+    if(autoplay && mode!=4) setting("autoplay","autoplay_enabled",false);
+    if(shuffle!=(mode==1)) setting("shuffle","shuffle_enabled",mode==1);
+    const char *want=mode==2?"one":mode==3?"all":"off";
+    if(repeat!=want) setting("repeat","repeat_mode",want);
+    if(!autoplay && mode==4) setting("autoplay","autoplay_enabled",true);
+    return false;
+  }
+
   void send_ui_command() {
     const auto player = std::string(ui.entity());
     if (!connected()) return;
     if(!player.empty() && (ui.command==Command::Volume || ui.command==Command::Control ||
        ui.command==Command::Play || ui.command==Command::Source || ui.command==Command::Resume ||
-       ui.command==Command::Group)) ui.remember_player(player);
+       ui.command==Command::Group || ui.command==Command::Mode || ui.command==Command::TimerSet)) ui.remember_player(player);
     switch (ui.command) {
+      case Command::Mode:
+        if(!player.empty() && !pending(MaTask::ModeRead) && !pending(MaTask::ModeWrite))
+          add({MaTask::ModeRead,"player_queues/get_active_queue",
+            arguments([&](JsonObject a){a["player_id"]=player;}),player},true);
+        break;
+      case Command::TimerGet: read_timer();break;
+      case Command::TimerSet: {
+        if(player.empty() || pending(MaTask::TimerWrite)) break;
+        const int mins=ui.timer_choice;
+        jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](const auto &j){return j.task==MaTask::TimerRead;}),jobs.end());
+        add({MaTask::TimerWrite,mins?"players/sleep_timer/set":"players/sleep_timer/clear",
+          arguments([&](JsonObject a){
+            a["player_id"]=player;
+            if(mins) a["seconds"]=mins*60;
+          }),player,mins},true);
+        break;
+      }
       case Command::Group:
         if (ui.group_pending && !pending(MaTask::Group))
           add({MaTask::Group,"players/cmd/set_members",arguments([](JsonObject a) {
@@ -558,8 +611,10 @@ struct StickyMa {
       row["group_members"] = row["synced_to"] = row["active_group"] = true;
       row["available"] = row["enabled"] = row["hide_in_ui"] = true;
       row["current_media"]["title"] = row["current_media"]["artist"] = true;
-    } else if (task == MaTask::QueueLookup || task == MaTask::Status) {
+    } else if (task == MaTask::QueueLookup || task == MaTask::Status || task==MaTask::ModeRead) {
       filter["queue_id"] = filter["items"] = filter["current_index"] = true;
+      filter["shuffle_enabled"]=filter["repeat_mode"]=filter["is_dynamic"]=true;
+      filter["autoplay_enabled"]=filter["dont_stop_the_music_enabled"]=true;
       filter["next_item"]["name"] = true;
     } else if (task == MaTask::Recent || task == MaTask::QueuePage || task == MaTask::Library) {
       JsonObject row = filter.add<JsonObject>();
@@ -616,6 +671,18 @@ struct StickyMa {
       case MaTask::Players:
         if (ui.group_check) ui.complete_group("Could not confirm group change");
         return ui.discovery_error() || ui.page==Page::Group;
+      case MaTask::ModeRead:
+      case MaTask::ModeWrite:
+        jobs.erase(std::remove_if(jobs.begin(),jobs.end(),[](const auto &j){return j.task==MaTask::ModeWrite;}),jobs.end());
+        if(!selected || ui.page!=Page::Playing) return false;
+        ui.message="Mode unavailable for this queue.";
+        request_queue(false);
+        return true;
+      case MaTask::TimerRead:
+      case MaTask::TimerWrite:
+        if(!selected || ui.page!=Page::PlaybackTimer) return false;
+        ui.message="Timer unavailable in MA.";
+        return true;
       case MaTask::Status: return selected && ui.update_next("Queue unavailable");
       case MaTask::QueueLookup:
       case MaTask::QueuePage:
@@ -691,6 +758,31 @@ struct StickyMa {
     authorization_header.clear();
     if(party_stale(active)) return false;
     if (status < 200 || status >= 300) return failed(status);
+    if(active.task==MaTask::ModeWrite) {
+      if(pending(MaTask::ModeWrite) || active.player!=ui.entity()) return false;
+      ui.player().mode=active.offset;
+      if(ui.message=="Updating mode...") ui.message.clear();
+      request_queue(false);
+      return ui.page==Page::Playing;
+    }
+    if(active.task==MaTask::TimerRead || active.task==MaTask::TimerWrite) {
+      if(active.player!=ui.entity()) return false;
+      const bool write=active.task==MaTask::TimerWrite;
+      JsonDocument stamp;
+      if(!(write && active.offset==0) && (deserializeJson(stamp,payload) ||
+           (!stamp.is<double>() && !(stamp.isNull() && !write)))) return failed(0);
+      auto &p=ui.player();
+      auto expiry=stamp.as<uint32_t>();
+      if(write && active.offset>0 && !expiry) return failed(0);
+      bool changed=p.timer_expiry!=expiry;
+      if(write || changed) {
+        p.timer_preset=write?active.offset:0;
+        p.timer_started=esphome::millis();
+        p.timer_expiry=expiry;
+      }
+      if(write && ui.page==Page::PlaybackTimer) { ui.go(Page::Playing);return true; }
+      return changed && (ui.page==Page::Playing || ui.page==Page::PlaybackTimer);
+    }
     if(active.task==MaTask::PartySave) {
       // Saving can reload the provider. Never infer success from HTTP status.
       confirming_generation=ui.party_generation;
@@ -877,8 +969,12 @@ struct StickyMa {
         }
         return changed;
       }
-      case MaTask::Status:
-        return active.player == ui.entity() && ui.update_next(result["next_item"]["name"] | "");
+      case MaTask::ModeRead: return mode_snapshot(result,true);
+      case MaTask::Status: {
+        if(active.player!=ui.entity()) return false;
+        const bool changed=mode_snapshot(result,false);
+        return ui.update_next(result["next_item"]["name"] | "") || changed;
+      }
       case MaTask::QueueLookup: {
         if (active.player != ui.entity() || ui.page != Page::Queue) return false;
         const char *queue = result["queue_id"] | "";

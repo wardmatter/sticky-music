@@ -4,7 +4,7 @@ esphome:
   name: sticky-music
 
 packages:
-  sticky: github://wardmatter/sticky-music/sticky-music.yaml@v0.9.5
+  sticky: github://wardmatter/sticky-music/sticky-music.yaml@v0.9.6
 
 api:
   encryption:

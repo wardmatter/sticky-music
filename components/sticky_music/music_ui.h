@@ -13,12 +13,15 @@
 #include "esphome/core/hal.h"
 #include <vector>
 
-enum class Page { Playing, Library, Keyboard, Result, Party, Speakers, Queue, Connection, Settings, Buttons, Sources, History, Group, Letters, Mixer, SleepOptions };
-enum class Command { None, Discover, Queue, QueuePage, Browse, Play, Control, Source, History, Party, SwitchParty, Pair, Group, Letters, Inputs, Resume, Volume, Disconnect };
+enum class Page { Playing, Library, Keyboard, Result, Party, Speakers, Queue, Connection, Settings, Buttons, Sources, History, Group, Letters, Mixer, PlaybackTimer, SleepOptions };
+enum class Command { None, Discover, Queue, QueuePage, Browse, Play, Control, Source, History, Party, SwitchParty, Mode, TimerGet, TimerSet, Pair, Group, Letters, Inputs, Resume, Volume, Disconnect };
 
 struct MusicPlayer {
   std::string entity, label, state, title, artist, group, recent;
   std::string active_source;
+  int mode=0;
+  int timer_preset=0;
+  uint32_t timer_expiry=0, timer_started=0;
   int volume=-1, group_level=-1;
   bool muted=false, group_muted=false, virtual_group=false;
   std::string parent;
@@ -325,6 +328,22 @@ struct MusicUI {
     }
     return {};
   }
+  static constexpr const char *mode_names[]={"Sequence","Shuffle","Repeat one","Repeat all","Infinite"};
+  static constexpr int durations[]={15,30,45,60,120,0};
+  static constexpr const char *duration_names[]={"15 minutes","30 minutes","45 minutes","1 hour","2 hours","Off"};
+  int timer_choice=0;
+  uint32_t epoch=0;
+  int timer_remaining() {
+    const auto &p=player();
+    if(!p.timer_expiry) return 0;
+    if(epoch>1600000000U) return p.timer_expiry>epoch ? int((p.timer_expiry-epoch+59)/60) : 0;
+    if(!p.timer_preset) return -1;
+    return std::max(0,p.timer_preset-int((esphome::millis()-p.timer_started)/60000U));
+  }
+  std::string timer_label() {
+    int left=timer_remaining();
+    return left<0?"Timer on":left?std::to_string(left)+" min left":"Off";
+  }
   bool external_input() {
     return !player().active_source.empty() && player().active_source!=player().entity;
   }
@@ -425,6 +444,10 @@ struct MusicUI {
           p.volume=old.volume; p.group_level=old.group_level;
           p.muted=old.muted; p.group_muted=old.group_muted;
         }
+        p.mode=old.mode;
+        p.timer_preset=old.timer_preset;
+        p.timer_started=old.timer_started;
+        p.timer_expiry=old.timer_expiry;
         p.history = old.history;
         p.recent = old.recent;
         p.checked = old.checked;
@@ -769,17 +792,41 @@ struct MusicUI {
             static constexpr uint8_t pixels[]={0,192,0,120,0,62,0,31,0,15,128,7,192,3,224,1,255,255,255,255,255,255,247,255,252,248,0,31,0,3,224,0,124,0,15,128,1,224,0,48,0};
             mask(pixels,18,18);break;
           }
-          case 'o': { // vol
-            static constexpr uint8_t pixels[]={0,16,0,6,0,1,192,0,248,0,63,1,255,224,63,204,119,241,142,224,48,220,6,31,128,195,240,24,239,227,29,254,99,191,252,0,31,128,1,240,0,30,0,0,192,0,8,0};
-            mask(pixels,19,20);break;
+          case '0': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,63,255,252,0,63,255,252,0,31,255,248,0,0,0,0,0,0,0,4,0,0,0,6,0,0,0,7,128,0,0,7,192,0,0,7,240,63,255,231,248,63,255,231,248,31,255,199,240,0,0,7,192,0,0,7,128,0,0,6,0,0,0,4,0,0,0,0,0,0,0,0,0,63,255,252,0,63,255,252,0,31,255,248,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
           }
-          case 'x': { // mute
-            static constexpr uint8_t pixels[]={0,16,0,0,48,0,0,112,0,1,240,0,3,240,0,255,240,0,255,48,198,254,48,238,224,48,254,224,48,124,224,48,124,224,48,254,254,48,239,255,48,198,255,240,0,3,240,0,1,240,0,0,240,0,0,48,0,0,16,0};
-            mask(pixels,24,20);break;
+          case '1': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,1,128,0,0,3,192,0,0,3,224,0,0,1,240,0,0,0,248,127,224,7,252,127,240,15,252,63,248,31,248,0,60,61,240,0,28,123,224,0,14,243,192,0,8,225,128,0,1,224,0,0,1,192,0,0,3,192,0,0,7,128,0,0,7,0,0,0,15,0,0,0,14,17,128,0,30,115,192,0,60,59,224,0,120,61,240,1,240,31,248,127,224,15,252,127,192,7,252,62,0,0,248,0,0,1,240,0,0,3,224,0,0,3,192,0,0,1,128,0,0,0,0};
+            mask(pixels,32,32);break;
           }
-          case 'w': { // eq
-            static constexpr uint8_t pixels[]={48,24,28,56,24,28,56,24,28,56,24,28,56,126,28,56,126,28,56,126,28,56,0,28,0,0,28,0,0,28,0,24,0,254,24,0,254,24,0,252,24,127,56,24,127,56,24,63,56,24,28,56,24,28,56,24,28,56,24,12};
-            mask(pixels,24,20);break;
+          case '2': {
+            static constexpr uint8_t pixels[]={0,0,12,0,0,0,30,0,0,0,31,0,0,0,15,128,0,0,7,192,7,255,255,224,15,255,255,224,31,255,255,192,28,0,15,128,28,0,31,0,28,1,222,0,60,3,204,0,60,15,192,0,60,7,192,0,24,4,192,0,0,0,192,0,0,0,192,0,0,0,192,0,0,0,192,60,0,0,192,60,0,55,248,60,0,127,248,56,0,248,0,56,1,240,0,56,3,224,0,248,7,255,255,240,7,255,255,224,3,255,255,0,1,240,0,0,0,248,0,0,0,120,0,0,0,48,0,0};
+            mask(pixels,32,32);break;
+          }
+          case '3': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,12,0,0,0,30,0,0,0,31,0,0,0,15,128,0,0,7,192,7,255,255,224,15,255,255,224,31,255,255,192,28,0,15,128,28,0,31,0,28,0,30,0,60,0,12,0,60,0,0,0,60,0,0,0,60,0,0,60,60,0,0,60,24,0,0,60,0,0,0,60,0,48,0,60,0,120,0,56,0,248,0,56,1,240,0,56,3,224,0,248,7,255,255,240,7,255,255,224,3,255,255,0,1,240,0,0,0,248,0,0,0,120,0,0,0,48,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
+          }
+          case '4': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,192,31,224,3,248,63,240,15,252,127,248,31,254,248,124,62,31,240,30,124,15,224,31,248,7,224,15,240,7,224,7,224,7,224,3,224,7,224,7,192,7,224,7,224,7,224,15,240,7,224,31,248,7,240,62,120,15,248,124,62,31,127,248,31,254,63,240,15,252,31,192,7,248,7,0,1,224,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
+          }
+          case 'T': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,31,248,0,0,31,248,0,0,15,240,0,0,3,192,0,0,3,192,48,0,31,248,120,0,127,254,248,0,255,255,240,1,240,15,224,3,192,3,192,7,131,193,224,7,3,192,224,15,3,192,240,14,3,192,112,14,3,192,112,14,3,192,112,30,3,192,120,30,1,224,120,14,1,240,112,14,0,124,112,14,0,60,112,15,0,24,240,7,0,1,224,7,128,1,224,3,192,3,192,1,240,15,128,0,255,255,0,0,127,254,0,0,31,248,0,0,1,128,0,0,0,0,0};
+            mask(pixels,32,32);break;
+          }
+          case 'o': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,1,128,0,62,3,192,0,126,3,192,0,254,1,224,1,254,48,240,3,254,120,112,63,222,120,120,127,158,60,56,126,30,28,56,120,30,30,56,120,30,14,60,120,30,14,60,120,30,14,56,120,30,28,56,127,158,60,56,63,222,120,120,31,254,120,240,1,254,48,240,0,254,1,224,0,126,3,192,0,62,3,192,0,28,1,128,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
+          }
+          case 'w': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,63,243,193,224,63,243,193,224,31,227,207,252,7,131,207,252,7,131,199,248,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,7,159,249,224,7,159,249,224,7,143,241,224,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,7,131,193,224,3,1,128,192,0,0,0,0,0,0,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
+          }
+          case 'x': {
+            static constexpr uint8_t pixels[]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,28,0,0,0,62,0,0,0,126,0,0,0,254,0,0,1,254,0,0,3,254,48,48,63,222,120,120,127,158,124,248,126,30,63,240,120,30,31,224,120,30,15,192,120,30,15,192,120,30,31,224,120,30,63,240,127,158,124,248,63,222,120,120,31,254,48,48,1,254,0,0,0,254,0,0,0,126,0,0,0,62,0,0,0,28,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+            mask(pixels,32,32);break;
           }
           case 'M': { // ma
             static constexpr uint8_t pixels[]={0,3,192,0,0,7,224,0,0,15,240,0,0,31,248,0,0,63,252,0,0,127,254,0,0,255,255,0,1,255,255,128,3,255,255,192,7,255,255,224,15,255,255,240,31,255,255,248,63,255,255,252,127,255,255,252,127,255,255,254,127,255,255,254,243,187,246,127,243,59,230,127,243,59,230,63,243,59,239,63,243,59,207,63,243,59,207,31,243,59,223,159,243,59,159,159,243,59,159,143,243,59,191,207,255,255,255,255,255,255,255,255,127,255,255,255,127,255,255,254};
@@ -913,7 +960,7 @@ struct MusicUI {
     auto nav = [&] {
       const int y=height-80;
       if(selected>=0) {
-        button(0,y,96,80,"@@m",[this]{go(Page::Playing);},page==Page::Playing || page==Page::Group || page==Page::Queue || page==Page::History || page==Page::Mixer);
+        button(0,y,96,80,"@@m",[this]{go(Page::Playing);},page==Page::Playing || page==Page::PlaybackTimer || page==Page::Group || page==Page::Queue || page==Page::History || page==Page::Mixer);
         button(96,y,96,80,"@@l",[this]{go(Page::Library);},page==Page::Library || page==Page::Result || page==Page::Sources || page==Page::Letters || page==Page::Keyboard);
       } else stipple(0,y,192,80);
       button(192,y,96,80,"@@q",[this]{go(Page::Party);},page==Page::Party);
@@ -1401,16 +1448,21 @@ struct MusicUI {
                control("media_play_pause"), true);
         button(320,244,160,88, "@@n", control("media_next_track"));
         tab_rule(244);
-        primary_text(22,361,std::string(grouped(root)?"GROUP VOL":"VOL")+
+        primary_text(22,356,std::string(grouped(root)?"GROUP VOL":"VOL")+
           (level>=0?"   "+std::to_string(level)+"%":"")+(muted?"   MUTED":""),286);
         presets(22,400,436,level,{});
-        button(354,352,48,48,muted?"@@x":"@@o",[this,muted]{volume_request("_mute",!muted);},muted);
-        button(410,352,48,48,"@@w",[this]{mixer_offset=0;go(Page::Mixer);command=Command::Discover;});
+        button(350,344,54,54,muted?"@@x":"@@o",[this,muted]{volume_request("_mute",!muted);},muted);
+        button(404,344,54,54,"@@w",[this]{mixer_offset=0;go(Page::Mixer);command=Command::Discover;});
         d.filled_rectangle(22,504,436,3,black);
-        text(22,515,external_input()?"CURRENT SOURCE":"UP NEXT");
+        text(22,515,external_input()?"CURRENT SOURCE":"UP NEXT",false,310);
         std::string source="External input";
         for(auto &src:all_inputs()) if(src.id==player().active_source) source=src.label();
-        primary_text(22,546,external_input()?source:next.empty()?"No upcoming track":next);
+        primary_text(22,546,external_input()?source:next.empty()?"No upcoming track":next,310);
+        button(350,520,54,54,std::string("@@")+char('0'+player().mode),
+          [this]{command=Command::Mode;message="Updating mode...";});
+        button(404,520,54,54,"@@T",[this]{
+          go(Page::PlaybackTimer);command=Command::TimerGet;
+        },timer_remaining()!=0);
         button(240,634,218,60,"Group speakers",[this] {
           group_offset=0;
           if (!group_pending) group_notice.clear();
@@ -1418,7 +1470,49 @@ struct MusicUI {
           command=Command::Discover;
         });
         button(22,634,218,60,"Queue",[this]{if(!queue_loading) queue_page();});
-        text(22, 589, message);
+        if(!message.empty()) text(22,589,message);
+        else {
+          primary_text(22,586,mode_names[player().mode],240);
+          if(timer_remaining()) {
+            const auto label=timer_label();
+            d.get_text_bounds(0,0,label.c_str(),primary,TextAlign::TOP_LEFT,&x0,&y0,&advance,&baseline);
+            int cx=458-advance-23;
+            for(int r=9;r<=11;++r) d.circle(cx,601,r,black);
+            d.filled_rectangle(cx-3,586,7,3,black);
+            d.filled_rectangle(cx-1,588,3,4,black);
+            d.filled_rectangle(cx-1,595,3,7,black);
+            for(int i=-1;i<=1;++i) d.line(cx+i,601,cx+4+i,604,black);
+            d.print(458,600,primary,black,TextAlign::CENTER_RIGHT,label.c_str());
+          }
+        }
+        break;
+      }
+      case Page::PlaybackTimer: {
+        header("Sleep timer",[this]{go(Page::Playing);});
+        const auto &p=player();
+        primary_text(22,88,p.label,302);
+        d.print(456,104,small,black,TextAlign::CENTER_RIGHT,grouped(selected)?"GROUP":"SPEAKER");
+        text(22,123,p.group.empty()?"Playback timer":p.group);
+        int left=timer_remaining();
+        for(int i=0;i<6;++i) {
+          const int y=171+i*77;
+          bool active=left?durations[i] && durations[i]==p.timer_preset:!durations[i];
+          button(0,y,width,77,duration_names[i],[this,i,target=p.entity]{
+            if(target!=entity()) {message="Speaker changed."; return;}
+            timer_choice=durations[i];
+            command=Command::TimerSet;
+            message="Updating timer...";
+          },active,true);
+          if(active) {
+            auto ink=pressed_button.active && pressed_button.y==y ? black:white;
+            for(int j=-2;j<=2;++j) {
+              d.line(428,y+38+j,435,y+45+j,ink);
+              d.line(435,y+45+j,449,y+30+j,ink);
+            }
+          }
+        }
+        primary_text(22,647,message.empty()?(left?timer_label():"No timer set."):message);
+        text(22,679,grouped(selected)?"Applies to the whole group.":"Applies to this speaker.");
         break;
       }
       case Page::Queue:

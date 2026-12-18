@@ -107,6 +107,12 @@ int main(){
  assert(!ui.tap(374,390,true,true,285));
  tap(374,390);assert(ui.volume_action=="volume_mute" && ui.volume_value==1);
  tap(430,378);assert(ui.page==Page::Mixer);tap(45,43);
+ tap(403,548);assert(ui.command==Command::Mode);
+ tap(404,548);assert(ui.page==Page::PlaybackTimer && ui.command==Command::TimerGet);
+ for(int i=0;i<6;++i) {
+   tap(237,209+i*77);assert(ui.command==Command::TimerSet && ui.timer_choice==MusicUI::durations[i]);
+ }
+ tap(34,36);assert(ui.page==Page::Playing);
  tap(80,655);assert(ui.page==Page::Queue);tap(373,130);assert(ui.page==Page::History);
  tap(50,47);assert(ui.page==Page::Playing);
  auto source_x=[](){for(auto &t:ui.targets) if(t.label=="@@c" || t.label=="@@M")return t.left+t.width/2;return -1;};
