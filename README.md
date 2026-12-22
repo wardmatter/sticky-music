@@ -4,11 +4,9 @@ An ESPHome touchscreen remote for [Music Assistant](https://www.music-assistant.
 
 ## Install
 
-1. Connect the Sticky by USB data cable. Open [ESP Launchpad](https://espressif.github.io/esp-launchpad/minimal-launchpad/?flashConfigURL=https://raw.githubusercontent.com/wardmatter/sticky-music/main/launchpad.toml) in desktop Chrome or Edge and select its serial port. Flashing replaces the existing firmware.
+1. Connect the Sticky by USB data cable. Open [Install Sticky Music](https://wardmatter.github.io/sticky-music/) in desktop Chrome or Edge. Click **Connect to Sticky**, select the Sticky’s serial port (often **USB Single Serial** on macOS), then choose **Install Sticky Music**. The picker lists all browser-accessible serial ports. Flashing replaces the existing firmware.
 2. Choose Wi-Fi on the touchscreen. Select **Pair with phone**, scan the code and enter your Music Assistant server URL and login on a trusted local network. Use HTTPS for the server if available.
 3. Sticky opens Play with the last selected or controlled speaker, or its active group. If unavailable, the first visible speaker or group is used. Tap Speakers to switch. In **Settings**, configure the side buttons, **Wi-Fi sleep** (default 20 min) and **Deep sleep** (default 30 min). Each timer offers 5, 10, 20 or 30 minutes, or Never. Both count from your last interaction. Deep sleep takes priority. Triple-tap to wake from Wi-Fi sleep or press the top button to wake from either mode.
-
-If Launchpad hides **USB Single Serial** on macOS, download [launchpad.py](https://raw.githubusercontent.com/wardmatter/sticky-music/main/scripts/launchpad.py) and run `python3 ~/Downloads/launchpad.py` in Terminal. It opens a temporary local copy of Launchpad in Chrome with the serial port filter removed. Select the Sticky’s port carefully, as other devices may appear. Keep Terminal open until flashing finishes, then press Control-C. This requires Python 3 and curl.
 
 For manual installation, download `sticky-music.factory.bin` from [Releases](https://github.com/wardmatter/sticky-music/releases/latest) and use [ESPHome Web](https://web.esphome.io/). This merged ESP32-S3 image starts at address 0. The public build uses USB for updates and contains no shared OTA password or Home Assistant API key.
 

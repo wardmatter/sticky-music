@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install Sticky Music</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f6f1;color:#151715;font:17px/1.5 system-ui,sans-serif}
+main{max-width:620px;margin:8vh auto;padding:24px}header,footer{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-top:2px solid;padding:18px 0;font: bold 14px monospace}
+h1{font-size:clamp(40px,8vw,64px);line-height:1;margin:24px 0 18px;letter-spacing:-.05em}
+button{font:inherit;font-weight:700;width:100%;background:#151715;color:white;padding:18px;border:0;cursor:pointer}
+button:hover{background:#244635}a{color:inherit}footer{margin-top:36px}li{margin:12px 0}ol{padding-left:24px}
+</style>
+<script type="module" src="https://cdn.jsdelivr.net/npm/esp-web-tools@10.5.2/dist/web/install-button.js"></script>
+<main>
+<header><svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true"><path stroke="currentColor" stroke-width="4" d="M4 15v8M11 8v22M18 2v34M25 10v18M32 15v8"/></svg> SEEED STUDIO · RETERMINAL STICKY</header>
+<h1>Install Sticky Music</h1>
+<p>Turn your Sticky into a Music Assistant remote. This firmware is for the original SSD1677 E Ink display.</p>
+<ol>
+<li>Connect the Sticky with a USB data cable. Use desktop Chrome or Edge.</li>
+<li>Click Connect and select the Sticky’s port. On a Mac it may appear as <strong>USB Single Serial</strong>. The picker also shows unrelated devices.</li>
+<li>Choose Install Sticky Music and keep the cable connected until installation finishes.</li>
+</ol>
+<p><strong>Installing replaces the existing firmware.</strong> Back up your settings first.</p>
+<esp-web-install-button manifest="./manifest.json">
+<button slot="activate">Connect to Sticky →</button>
+<span slot="unsupported">Open this page in desktop Chrome or Edge to connect over USB.</span>
+</esp-web-install-button>
+<footer><a href="https://github.com/wardmatter/sticky-music#install">Setup guide</a><a href="https://github.com/wardmatter/sticky-music/releases/latest">Latest release</a></footer>
+</main>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "Sticky Music",
+  "builds": [{
+    "chipFamily": "ESP32-S3",
+    "parts": [{
+      "path": "https://raw.githubusercontent.com/wardmatter/sticky-music/installer/sticky-music.factory.bin",
+      "offset": 0
+    }]
+  }]
+}
